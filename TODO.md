@@ -9,6 +9,15 @@ Nothing queued right now.
 
 ## Known gaps
 
+- [ ] **Meeting beep, cell pulses and the sync pause were tested off-device
+      only.** Checked with scripted tests against the renderer and a stand-in
+      for Electron (pulse timing, beep start, click-to-silence, stop at
+      meeting start, pause on lock, catch-up on unlock, tray checkmark), but
+      not yet in the real app. Worth a look: that the beep is audible with no
+      click first (the `autoplay-policy` switch in main.js is what allows
+      that), that a click on the ringing calendar cell silences it rather
+      than starting a window drag, and that macOS and Windows both send the
+      lock and unlock events.
 - [ ] **Pulsing "new" dots and the whole-window hover detection are new and
       only sanity-checked, not fully exercised live.** Verified in the preview
       harness (pulse starts, stops on a simulated hover, resumes only on a

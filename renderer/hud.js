@@ -87,6 +87,93 @@ function shouldPulseNew(key, ok, count) {
 function acknowledgeUnread() {
   unreadTrack.gmail.ack = true;
   unreadTrack.slack.ack = true;
+  // Looking at the window also ends a cell's "new message" pulse early.
+  cellPulse.gmail.until = 0;
+  cellPulse.slack.until = 0;
+}
+
+// The whole mail or Slack cell pulses for a set number of minutes (Settings)
+// after the count goes up. The first reading after launch only primes the
+// tracker, so opening the app with old unread mail does not set it off.
+const cellPulse = {
+  gmail: { primed: false, last: 0, until: 0 },
+  slack: { primed: false, last: 0, until: 0 },
+};
+function noteArrivals(key, ok, count, minutes) {
+  const t = cellPulse[key];
+  if (!ok) return;
+  if (t.primed && count > t.last && minutes > 0) t.until = Date.now() + minutes * 60000;
+  t.primed = true;
+  t.last = count;
+}
+function cellPulsing(key) {
+  return Date.now() < cellPulse[key].until;
+}
+
+// The next meeting that has a real start time: all-day events never count
+// down, so they never pulse or beep.
+function nextTimedEvent() {
+  const upcoming = (state && state.calendar && state.calendar.upcoming) || [];
+  return upcoming.find((ev) => !ev.allDay && ev.startMs > Date.now()) || null;
+}
+
+// Meeting beep: a short double beep, repeated, starting a set number of
+// minutes before a meeting (Settings). It stops when you click the calendar
+// cell or when the meeting starts. Made with Web Audio, so there is no sound
+// file to ship and nothing for the page's content policy to block.
+const BEEP_EVERY_MS = 2000;
+let audioCtx = null;
+let ringingFor = null;   // id of the meeting currently beeping
+let silencedFor = null;  // id of the meeting you clicked to silence
+let lastBeepAt = 0;
+
+function beep() {
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime;
+    for (const offset of [0, 0.2]) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      // A quick fade in and out, so each beep starts and ends without a click.
+      gain.gain.setValueAtTime(0.0001, t + offset);
+      gain.gain.exponentialRampToValueAtTime(0.3, t + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.14);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.15);
+    }
+  } catch (e) { /* no audio device: the red pulse still shows */ }
+}
+
+// The time-driven parts of the bar: the pulsing cells and the meeting beep.
+// These run on their own one-second tick so they start and stop on time, not
+// up to 20 seconds late.
+function paintAlerts() {
+  if (!state || !cfg) return;
+  const now = Date.now();
+  const c = state.calendar || {};
+  const ev = cfg.showCalendar && c.ok ? nextTimedEvent() : null;
+  const leadMs = (cfg.meetingPulseMinutes || 0) * 60000;
+  const meetingSoon = !!(ev && leadMs > 0 && ev.startMs - now <= leadMs);
+  const seg = $('seg-calendar');
+  seg.classList.toggle('pulse-meeting', meetingSoon);
+
+  const beepMs = (cfg.meetingBeepMinutes || 0) * 60000;
+  const ring = !!(ev && beepMs > 0 && ev.startMs - now <= beepMs && silencedFor !== ev.id);
+  ringingFor = ring ? ev.id : null;
+  if (ring && now - lastBeepAt >= BEEP_EVERY_MS) {
+    lastBeepAt = now;
+    beep();
+  }
+  // While ringing the cell stops being a drag handle, so a click reaches it.
+  seg.classList.toggle('ringing', ring);
+  seg.title = ring ? 'Meeting starting - click to silence' : (seg.dataset.baseTitle || '');
+  $('seg-gmail').classList.toggle('pulse-new', cfg.showGmail && cellPulsing('gmail'));
+  $('seg-slack').classList.toggle('pulse-new', cfg.showSlack && cellPulsing('slack'));
 }
 
 function paintBar() {
@@ -97,6 +184,7 @@ function paintBar() {
   $('gmail-count').textContent = g.ok ? String(g.count) : '--';
   $('gmail-count').classList.toggle('alert', !!(g.ok && g.count));
   const gmailPulse = shouldPulseNew('gmail', g.ok, g.count);
+  noteArrivals('gmail', g.ok, g.count, cfg.mailPulseMinutes);
   $('gmail-dot').className = `dot${g.needsSetup ? ' setup' : g.error ? ' err' : gmailPulse ? ' new' : ''}`;
   $('seg-gmail').title = g.needsSetup ? 'Not connected - open Settings' : g.error || `Inbox: ${g.account || ''}`;
   setPreview('gmail-preview', (g.items || [])[0], (it) => it.subject);
@@ -112,28 +200,44 @@ function paintBar() {
   calCount.textContent = parts.count;
   $('cal-bar-unit').textContent = parts.unit;
   $('cal-bar-dot').className = `dot${c.needsSetup || c.needsReconsent ? ' setup' : c.error ? ' err' : parts.now ? ' now' : ''}`;
-  $('seg-calendar').title = c.needsSetup ? 'Not connected - open Settings'
+  $('seg-calendar').dataset.baseTitle = c.needsSetup ? 'Not connected - open Settings'
     : c.needsReconsent ? 'Sign in with Google again to grant Calendar access'
     : c.error || (next ? next.title : 'No upcoming events');
+  $('seg-calendar').title = $('seg-calendar').dataset.baseTitle;
 
   const s = state.slack || {};
   show($('seg-slack'), cfg.showSlack);
   $('slack-count').textContent = s.ok ? String(s.count) : '--';
   $('slack-count').classList.toggle('alert', !!(s.ok && s.count));
   const slackPulse = shouldPulseNew('slack', s.ok, s.count);
+  noteArrivals('slack', s.ok, s.count, cfg.slackPulseMinutes);
   $('slack-dot').className = `dot${s.needsSetup ? ' setup' : s.error ? ' err' : slackPulse ? ' new' : ''}`;
   $('seg-slack').title = s.needsSetup ? 'Not connected - open Settings' : s.error || `Slack: ${s.account || ''}`;
   setPreview('slack-preview', (s.items || [])[0], (it) => it.text);
 
   show($('rail'), cfg.showMemory);
   paintMemory(state.memory || {});
+  paintAlerts();
 
   const st = $('status');
   st.classList.toggle('busy', !!state.polling);
+  st.classList.toggle('paused', !state.polling && !!state.paused);
   const stamp = ago(state.lastPoll);
   st.textContent = state.polling ? 'refreshing'
+    : state.paused === 'locked' ? 'paused while locked'
+    : state.paused ? 'paused'
     : !state.lastPoll ? ''
     : stamp === 'now' ? 'just now' : `${stamp} ago`;
+  st.title = state.paused && state.lastPoll ? `Last checked ${ago(state.lastPoll)} ago` : '';
+
+  // The pause button shows what pressing it will do: two bars to pause, a
+  // play arrow to resume. Paused by the lock screen counts as syncing here,
+  // since unlocking resumes it on its own.
+  const pb = $('btn-pause');
+  const manual = !!cfg.syncPaused;
+  pb.classList.toggle('paused', manual);
+  pb.textContent = manual ? '\u25B6' : '\u275A\u275A';
+  pb.title = manual ? 'Syncing is paused - click to resume' : 'Pause syncing';
 }
 
 function paintMemory(m) {
@@ -463,9 +567,17 @@ async function setConfig(partial) {
 // The segments are drag handles, not buttons - the chevron expands.
 $('btn-expand').addEventListener('click', () => setConfig({ expanded: !cfg.expanded }));
 $('btn-pin').addEventListener('click', () => setConfig({ pinned: !cfg.pinned }));
+$('btn-pause').addEventListener('click', () => setConfig({ syncPaused: !cfg.syncPaused }));
 $('btn-refresh').addEventListener('click', () => window.hud.pollNow());
 $('btn-settings').addEventListener('click', () => window.hud.openSettings());
 $('slack-mark').addEventListener('click', () => window.hud.slackMarkSeen(state.slack.items));
+// Clicking the calendar cell silences the beep for this meeting only; the
+// next one still beeps. The cell only takes clicks while it is ringing.
+$('seg-calendar').addEventListener('click', () => {
+  if (!ringingFor) return;
+  silencedFor = ringingFor;
+  paintAlerts();
+});
 
 // The rail opens the memory detail panel, expanding the window if it has to.
 // Closing it again undoes that expand only if the rail is what caused it.
@@ -512,6 +624,8 @@ window.hud.onMemory((m) => {
   paintMemory(state.memory);
   if (cfg && (cfg.expanded || peeking) && cfg.showMemoryColumn) paintMemoryColumn();
 });
+
+setInterval(paintAlerts, 1000);
 
 // Keep the relative stamps honest between polls.
 setInterval(() => {

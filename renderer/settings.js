@@ -39,7 +39,8 @@ paint.hudHeight = bindRange('hudHeight', 'hudHeight', (v) => `${v} px`);
 paint.hudOpacity = bindRange('hudOpacity', 'hudOpacity', (v) => `${v}%`, (v) => v / 100);
 
 for (const key of ['showGmail', 'showSlack', 'showCalendar', 'showMemory', 'showMemoryColumn', 'showDisks',
-                   'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical']) {
+                   'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical',
+                   'syncPaused', 'pauseWhenLocked']) {
   bindCheckbox(key, key);
 }
 
@@ -47,6 +48,11 @@ $('maxItems').addEventListener('change', (e) => save({ maxItems: Number(e.target
 $('processCount').addEventListener('change', (e) => save({ processCount: Number(e.target.value) }, true));
 $('gmailQuery').addEventListener('change', (e) => save({ gmailQuery: e.target.value.trim() }));
 $('calendarPanelCount').addEventListener('change', (e) => save({ calendarPanelCount: Number(e.target.value) }, true));
+
+const MINUTE_FIELDS = ['meetingPulseMinutes', 'meetingBeepMinutes', 'mailPulseMinutes', 'slackPulseMinutes'];
+for (const key of MINUTE_FIELDS) {
+  $(key).addEventListener('change', (e) => save({ [key]: Number(e.target.value) }, true));
+}
 
 $('googleClientId').addEventListener('change', (e) => save({ google: { clientId: e.target.value.trim() } }));
 $('googleClientSecret').addEventListener('change', (e) => {
@@ -137,12 +143,14 @@ async function refresh() {
   $('processCount').value = cfg.processCount;
   $('gmailQuery').value = cfg.gmailQuery;
   $('calendarPanelCount').value = cfg.calendarPanelCount;
+  for (const key of MINUTE_FIELDS) $(key).value = cfg[key];
   $('hudHeight').value = cfg.hudHeight;
   $('hudOpacity').value = Math.round(cfg.hudOpacity * 100);
   for (const fn of Object.values(paint)) fn();
 
   for (const key of ['showGmail', 'showSlack', 'showCalendar', 'showMemory', 'showMemoryColumn', 'showDisks',
-                     'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical']) {
+                     'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical',
+                   'syncPaused', 'pauseWhenLocked']) {
     $(key).checked = !!cfg[key];
   }
 
@@ -172,6 +180,8 @@ async function refresh() {
 
 // Surface poll errors here too, so a broken connection is visible where you fix it.
 window.hud.onState((s) => {
+  // The pause can also be flipped from the bar or the tray while this is open.
+  if (cfg && 'paused' in s) $('syncPaused').checked = s.paused === 'manual';
   if (s.gmail && s.gmail.error) setStatus('googleStatus', s.gmail.error, 'err');
   if (s.slack && s.slack.error) setStatus('slackStatus', s.slack.error, 'err');
 });

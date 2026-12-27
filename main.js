@@ -12,6 +12,10 @@ const calendar = require('./src/sources/calendar');
 
 const isMac = process.platform === 'darwin';
 
+// The meeting beep has to sound with nobody clicking first. Chromium normally
+// holds audio back until the page has had a click or a key press.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 let hud = null;
 let settings = null;
 let tray = null;
@@ -34,6 +38,9 @@ let peekSuppressed = false;
 let hoverTimer = null;
 let hoverLogged = null; // WORKHUD_DEBUG only: log edges, not every tick
 let windowHovered = false; // cursor anywhere over the window, not just the bar
+// Whether the OS says the screen is locked. Combined with cfg.pauseWhenLocked,
+// it stops the network checks while you are away from the computer.
+let screenLocked = false;
 
 
 const state = {
@@ -43,6 +50,7 @@ const state = {
   memory: { ok: false, pct: 0, used: 0, total: 0, history: [] },
   lastPoll: 0,
   polling: false,
+  paused: null, // null while syncing; 'manual' or 'locked' while paused
 };
 
 /* ------------------------------------------------------------------ window */
@@ -278,8 +286,25 @@ function trayIcon() {
 function buildTray() {
   tray = new Tray(trayIcon());
   tray.setToolTip('WorkHUD');
+  refreshTrayMenu();
+  tray.on('click', () => {
+    if (!hud) return;
+    if (hud.isVisible()) hud.hide(); else hud.show();
+  });
+}
+
+// Rebuilt whenever a setting it shows changes, so its checkmarks never go stale
+// after the same setting is flipped from the bar or the Settings window.
+function refreshTrayMenu() {
+  if (!tray) return;
   const menu = Menu.buildFromTemplate([
     { label: 'Refresh now', click: () => poll('manual') },
+    {
+      label: 'Pause syncing',
+      type: 'checkbox',
+      checked: !!config.load().syncPaused,
+      click: (item) => { setSyncPaused(item.checked); },
+    },
     {
       label: 'Expand',
       type: 'checkbox',
@@ -306,13 +331,37 @@ function buildTray() {
     { label: 'Quit WorkHUD', click: () => app.quit() },
   ]);
   tray.setContextMenu(menu);
-  tray.on('click', () => {
-    if (!hud) return;
-    if (hud.isVisible()) hud.hide(); else hud.show();
-  });
 }
 
 /* ----------------------------------------------------------------- polling */
+
+// Syncing means the network checks: mail, Slack and Calendar. Memory is local
+// and cheap, so its sampling carries on either way.
+function pauseReason() {
+  const cfg = config.load();
+  if (cfg.syncPaused) return 'manual';
+  if (cfg.pauseWhenLocked && screenLocked) return 'locked';
+  return null;
+}
+
+// Called whenever something that decides the pause changes. Going from paused
+// to syncing catches up straight away rather than waiting out a full interval.
+function updatePause() {
+  const was = state.paused;
+  state.paused = pauseReason();
+  if (state.paused === was) return;
+  if (process.env.WORKHUD_DEBUG) console.log('[sync]', state.paused ? `paused (${state.paused})` : 'resumed');
+  if (state.paused) clearTimeout(pollTimer);
+  else poll('unpaused');
+  broadcast();
+  updateTray();
+}
+
+function setSyncPaused(on) {
+  config.save({ syncPaused: !!on });
+  refreshTrayMenu();
+  updatePause();
+}
 
 function broadcast() {
   for (const w of [hud, settings]) {
@@ -322,6 +371,8 @@ function broadcast() {
 
 async function poll(reason = 'timer') {
   if (state.polling) return;
+  // While paused only a deliberate refresh (the button or the tray) goes out.
+  if (state.paused && reason !== 'manual' && reason !== 'after-signin') return;
   state.polling = true;
   broadcast();
 
@@ -371,13 +422,15 @@ function updateTray() {
   if (isMac) tray.setTitle(n ? ` ${n}` : '');
   tray.setToolTip(
     `WorkHUD - ${state.gmail.count || 0} mail, ${state.slack.count || 0} slack, ` +
-    `${Math.round((state.memory.pct || 0) * 100)}% memory`
+    `${Math.round((state.memory.pct || 0) * 100)}% memory` +
+    (state.paused ? ' (syncing paused)' : '')
   );
 }
 
 // Expanded means you are watching it, so it refreshes on the faster cadence.
 function schedulePoll() {
   clearTimeout(pollTimer);
+  if (state.paused) return; // updatePause() starts it again
   const cfg = config.load();
   const ms = cfg.expanded ? cfg.activePollSeconds * 1000 : cfg.pollMinutes * 60 * 1000;
   pollTimer = setTimeout(() => poll('timer'), ms);
@@ -404,6 +457,11 @@ function registerIpc() {
         || next.expanded !== before.expanded) {
       schedulePoll();
     }
+    if (next.syncPaused !== before.syncPaused || next.pauseWhenLocked !== before.pauseWhenLocked) {
+      refreshTrayMenu();
+      updatePause();
+    }
+    if (next.expanded !== before.expanded || next.pinned !== before.pinned) refreshTrayMenu();
     if (next.launchAtLogin !== before.launchAtLogin) {
       app.setLoginItemSettings({ openAtLogin: next.launchAtLogin, openAsHidden: true });
     }
@@ -495,6 +553,7 @@ if (!app.requestSingleInstanceLock()) {
     const first = config.load();
     if (!first.google.clientId && !first.slack.token) createSettings();
 
+    state.paused = pauseReason();
     poll('startup');
 
     // Memory is cheap and local, so it refreshes far faster than the network polls.
@@ -520,6 +579,10 @@ if (!app.requestSingleInstanceLock()) {
     });
 
     powerMonitor.on('resume', () => poll('resume'));
+    // Locking the screen is the usual sign you have walked away. Both events
+    // exist on macOS and Windows.
+    powerMonitor.on('lock-screen', () => { screenLocked = true; updatePause(); });
+    powerMonitor.on('unlock-screen', () => { screenLocked = false; updatePause(); });
     app.on('activate', () => { if (!hud) createHud(); });
   });
 
