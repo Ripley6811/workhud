@@ -39,7 +39,8 @@ paint.hudHeight = bindRange('hudHeight', 'hudHeight', (v) => `${v} px`);
 paint.hudOpacity = bindRange('hudOpacity', 'hudOpacity', (v) => `${v}%`, (v) => v / 100);
 
 for (const key of ['showGmail', 'showSlack', 'showCalendar', 'showMemory', 'showMemoryColumn', 'showDisks',
-                   'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical']) {
+                   'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical',
+                   'syncPaused', 'pauseWhenLocked']) {
   bindCheckbox(key, key);
 }
 
@@ -148,7 +149,8 @@ async function refresh() {
   for (const fn of Object.values(paint)) fn();
 
   for (const key of ['showGmail', 'showSlack', 'showCalendar', 'showMemory', 'showMemoryColumn', 'showDisks',
-                     'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical']) {
+                     'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical',
+                   'syncPaused', 'pauseWhenLocked']) {
     $(key).checked = !!cfg[key];
   }
 
@@ -178,6 +180,8 @@ async function refresh() {
 
 // Surface poll errors here too, so a broken connection is visible where you fix it.
 window.hud.onState((s) => {
+  // The pause can also be flipped from the bar or the tray while this is open.
+  if (cfg && 'paused' in s) $('syncPaused').checked = s.paused === 'manual';
   if (s.gmail && s.gmail.error) setStatus('googleStatus', s.gmail.error, 'err');
   if (s.slack && s.slack.error) setStatus('slackStatus', s.slack.error, 'err');
 });

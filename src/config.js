@@ -22,6 +22,8 @@ const DEFAULTS = {
   meetingPulseMinutes: 5,   // calendar cell pulses red this long before a meeting; 0 = off
   mailPulseMinutes: 2,      // mail cell pulses this long after new mail arrives; 0 = off
   slackPulseMinutes: 2,     // Slack cell pulses this long after a new message; 0 = off
+  syncPaused: false,        // stop checking mail, Slack and Calendar until switched back on
+  pauseWhenLocked: true,    // also stop checking while the screen is locked
   showMemoryColumn: false,  // the rail's detail panel, opened by clicking it
   showDisks: true,          // the DISKS section in the memory panel
   processCount: 5,          // entries in "RAM by process", 1-20

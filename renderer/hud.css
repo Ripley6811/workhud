@@ -145,6 +145,7 @@ body.expanded .preview { display: none; }
 }
 .status { align-self: center; color: var(--muted); font-size: 11.5px; padding-right: 4px; }
 .status.busy { color: var(--accent); }
+.status.paused { color: var(--warn); }
 
 .icon-btn {
   align-self: center;
@@ -163,6 +164,8 @@ body.expanded .preview { display: none; }
 .icon-btn.on { color: var(--accent); background: rgba(77, 163, 255, 0.18); }
 /* The chevron glyph runs heavier than the rest of the row. */
 #btn-expand { font-size: 10px; }
+#btn-pause { font-size: 9px; letter-spacing: -1px; }
+#btn-pause.paused { font-size: 11px; letter-spacing: 0; color: var(--warn); background: rgba(240, 179, 86, 0.16); }
 
 /* ------------------------------------------------------------- dashboard */
 

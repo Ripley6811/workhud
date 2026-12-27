@@ -79,6 +79,8 @@ const FAKE_CONFIG = {
   meetingPulseMinutes: 5,
   mailPulseMinutes: 2,
   slackPulseMinutes: 2,
+  syncPaused: location.hash.includes('paused'),
+  pauseWhenLocked: true,
   showMemoryColumn: true,
   expanded: !location.hash.includes('compact'),
   pinned: true,

@@ -175,10 +175,23 @@ function paintBar() {
 
   const st = $('status');
   st.classList.toggle('busy', !!state.polling);
+  st.classList.toggle('paused', !state.polling && !!state.paused);
   const stamp = ago(state.lastPoll);
   st.textContent = state.polling ? 'refreshing'
+    : state.paused === 'locked' ? 'paused while locked'
+    : state.paused ? 'paused'
     : !state.lastPoll ? ''
     : stamp === 'now' ? 'just now' : `${stamp} ago`;
+  st.title = state.paused && state.lastPoll ? `Last checked ${ago(state.lastPoll)} ago` : '';
+
+  // The pause button shows what pressing it will do: two bars to pause, a
+  // play arrow to resume. Paused by the lock screen counts as syncing here,
+  // since unlocking resumes it on its own.
+  const pb = $('btn-pause');
+  const manual = !!cfg.syncPaused;
+  pb.classList.toggle('paused', manual);
+  pb.textContent = manual ? '\u25B6' : '\u275A\u275A';
+  pb.title = manual ? 'Syncing is paused - click to resume' : 'Pause syncing';
 }
 
 function paintMemory(m) {
@@ -508,6 +521,7 @@ async function setConfig(partial) {
 // The segments are drag handles, not buttons - the chevron expands.
 $('btn-expand').addEventListener('click', () => setConfig({ expanded: !cfg.expanded }));
 $('btn-pin').addEventListener('click', () => setConfig({ pinned: !cfg.pinned }));
+$('btn-pause').addEventListener('click', () => setConfig({ syncPaused: !cfg.syncPaused }));
 $('btn-refresh').addEventListener('click', () => window.hud.pollNow());
 $('btn-settings').addEventListener('click', () => window.hud.openSettings());
 $('slack-mark').addEventListener('click', () => window.hud.slackMarkSeen(state.slack.items));
