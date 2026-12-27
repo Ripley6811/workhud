@@ -48,6 +48,11 @@ $('processCount').addEventListener('change', (e) => save({ processCount: Number(
 $('gmailQuery').addEventListener('change', (e) => save({ gmailQuery: e.target.value.trim() }));
 $('calendarPanelCount').addEventListener('change', (e) => save({ calendarPanelCount: Number(e.target.value) }, true));
 
+const MINUTE_FIELDS = ['meetingPulseMinutes', 'mailPulseMinutes', 'slackPulseMinutes'];
+for (const key of MINUTE_FIELDS) {
+  $(key).addEventListener('change', (e) => save({ [key]: Number(e.target.value) }, true));
+}
+
 $('googleClientId').addEventListener('change', (e) => save({ google: { clientId: e.target.value.trim() } }));
 $('googleClientSecret').addEventListener('change', (e) => {
   const v = e.target.value.trim();
@@ -137,6 +142,7 @@ async function refresh() {
   $('processCount').value = cfg.processCount;
   $('gmailQuery').value = cfg.gmailQuery;
   $('calendarPanelCount').value = cfg.calendarPanelCount;
+  for (const key of MINUTE_FIELDS) $(key).value = cfg[key];
   $('hudHeight').value = cfg.hudHeight;
   $('hudOpacity').value = Math.round(cfg.hudOpacity * 100);
   for (const fn of Object.values(paint)) fn();

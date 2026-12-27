@@ -87,6 +87,48 @@ function shouldPulseNew(key, ok, count) {
 function acknowledgeUnread() {
   unreadTrack.gmail.ack = true;
   unreadTrack.slack.ack = true;
+  // Looking at the window also ends a cell's "new message" pulse early.
+  cellPulse.gmail.until = 0;
+  cellPulse.slack.until = 0;
+}
+
+// The whole mail or Slack cell pulses for a set number of minutes (Settings)
+// after the count goes up. The first reading after launch only primes the
+// tracker, so opening the app with old unread mail does not set it off.
+const cellPulse = {
+  gmail: { primed: false, last: 0, until: 0 },
+  slack: { primed: false, last: 0, until: 0 },
+};
+function noteArrivals(key, ok, count, minutes) {
+  const t = cellPulse[key];
+  if (!ok) return;
+  if (t.primed && count > t.last && minutes > 0) t.until = Date.now() + minutes * 60000;
+  t.primed = true;
+  t.last = count;
+}
+function cellPulsing(key) {
+  return Date.now() < cellPulse[key].until;
+}
+
+// The next meeting that has a real start time: all-day events never count
+// down, so they never pulse or beep.
+function nextTimedEvent() {
+  const upcoming = (state && state.calendar && state.calendar.upcoming) || [];
+  return upcoming.find((ev) => !ev.allDay && ev.startMs > Date.now()) || null;
+}
+
+// The time-driven parts of the bar: the pulsing cells. These run on their own
+// one-second tick so a pulse starts and stops on time, not up to 20 seconds late.
+function paintAlerts() {
+  if (!state || !cfg) return;
+  const now = Date.now();
+  const c = state.calendar || {};
+  const ev = cfg.showCalendar && c.ok ? nextTimedEvent() : null;
+  const leadMs = (cfg.meetingPulseMinutes || 0) * 60000;
+  const meetingSoon = !!(ev && leadMs > 0 && ev.startMs - now <= leadMs);
+  $('seg-calendar').classList.toggle('pulse-meeting', meetingSoon);
+  $('seg-gmail').classList.toggle('pulse-new', cfg.showGmail && cellPulsing('gmail'));
+  $('seg-slack').classList.toggle('pulse-new', cfg.showSlack && cellPulsing('slack'));
 }
 
 function paintBar() {
@@ -97,6 +139,7 @@ function paintBar() {
   $('gmail-count').textContent = g.ok ? String(g.count) : '--';
   $('gmail-count').classList.toggle('alert', !!(g.ok && g.count));
   const gmailPulse = shouldPulseNew('gmail', g.ok, g.count);
+  noteArrivals('gmail', g.ok, g.count, cfg.mailPulseMinutes);
   $('gmail-dot').className = `dot${g.needsSetup ? ' setup' : g.error ? ' err' : gmailPulse ? ' new' : ''}`;
   $('seg-gmail').title = g.needsSetup ? 'Not connected - open Settings' : g.error || `Inbox: ${g.account || ''}`;
   setPreview('gmail-preview', (g.items || [])[0], (it) => it.subject);
@@ -121,12 +164,14 @@ function paintBar() {
   $('slack-count').textContent = s.ok ? String(s.count) : '--';
   $('slack-count').classList.toggle('alert', !!(s.ok && s.count));
   const slackPulse = shouldPulseNew('slack', s.ok, s.count);
+  noteArrivals('slack', s.ok, s.count, cfg.slackPulseMinutes);
   $('slack-dot').className = `dot${s.needsSetup ? ' setup' : s.error ? ' err' : slackPulse ? ' new' : ''}`;
   $('seg-slack').title = s.needsSetup ? 'Not connected - open Settings' : s.error || `Slack: ${s.account || ''}`;
   setPreview('slack-preview', (s.items || [])[0], (it) => it.text);
 
   show($('rail'), cfg.showMemory);
   paintMemory(state.memory || {});
+  paintAlerts();
 
   const st = $('status');
   st.classList.toggle('busy', !!state.polling);
@@ -512,6 +557,8 @@ window.hud.onMemory((m) => {
   paintMemory(state.memory);
   if (cfg && (cfg.expanded || peeking) && cfg.showMemoryColumn) paintMemoryColumn();
 });
+
+setInterval(paintAlerts, 1000);
 
 // Keep the relative stamps honest between polls.
 setInterval(() => {

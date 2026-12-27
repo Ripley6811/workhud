@@ -130,6 +130,20 @@
         <option value="4">4</option>
       </select>
     </div>
+    <div class="field">
+      <label for="meetingPulseMinutes">Pulse the calendar cell red this many minutes before a meeting</label>
+      <input type="number" id="meetingPulseMinutes" min="0" max="60">
+      <p class="hint">0 turns it off. All-day events never pulse.</p>
+    </div>
+    <div class="field">
+      <label for="mailPulseMinutes">Pulse the mail cell for this many minutes after new mail</label>
+      <input type="number" id="mailPulseMinutes" min="0" max="60">
+    </div>
+    <div class="field">
+      <label for="slackPulseMinutes">Pulse the Slack cell for this many minutes after a new message</label>
+      <input type="number" id="slackPulseMinutes" min="0" max="60">
+      <p class="hint">0 turns either one off. Hovering over WorkHUD stops a mail or Slack pulse early, the same way it clears the "new" dot.</p>
+    </div>
     <div class="field checkbox"><input type="checkbox" id="showMemoryColumn"><label for="showMemoryColumn">Show the memory detail panel (clicking the rail toggles this)</label></div>
     <div class="field checkbox"><input type="checkbox" id="showDisks"><label for="showDisks">Show disk space in that panel</label></div>
     <p class="hint">With disk space off, the panel is just RAM and the heaviest processes.</p>

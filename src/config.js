@@ -19,6 +19,9 @@ const DEFAULTS = {
   showMemory: true,
   showCalendar: true,
   calendarPanelCount: 2,     // meeting panels below the countdown, 1-4
+  meetingPulseMinutes: 5,   // calendar cell pulses red this long before a meeting; 0 = off
+  mailPulseMinutes: 2,      // mail cell pulses this long after new mail arrives; 0 = off
+  slackPulseMinutes: 2,     // Slack cell pulses this long after a new message; 0 = off
   showMemoryColumn: false,  // the rail's detail panel, opened by clicking it
   showDisks: true,          // the DISKS section in the memory panel
   processCount: 5,          // entries in "RAM by process", 1-20
@@ -127,6 +130,9 @@ function save(partial) {
   next.hudOpacity = clamp(next.hudOpacity, 0.3, 1, DEFAULTS.hudOpacity);
   next.calendarPanelCount = Math.round(clamp(next.calendarPanelCount, 1, 4, DEFAULTS.calendarPanelCount));
   next.processCount = Math.round(clamp(next.processCount, 1, 20, DEFAULTS.processCount));
+  for (const key of ['meetingPulseMinutes', 'mailPulseMinutes', 'slackPulseMinutes']) {
+    next[key] = Math.round(clamp(next[key], 0, 60, DEFAULTS[key]));
+  }
   cache = next;
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   fs.writeFileSync(file(), JSON.stringify(encodeSecrets(next), null, 2), { mode: 0o600 });

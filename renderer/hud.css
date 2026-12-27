@@ -101,6 +101,20 @@ body.expanded #bar { border-bottom: 1px solid var(--line); }
 .dot.new { background: var(--accent); animation: dot-pulse 1.6s ease-in-out infinite; }
 @keyframes dot-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
 
+/* Whole-cell pulses. A meeting about to start turns the calendar cell red; new
+   mail or Slack turns that cell blue, the same colour as its "new" dot. How long
+   each one lasts is set in Settings. */
+.seg.pulse-meeting { animation: seg-pulse-meeting 1.2s ease-in-out infinite; }
+.seg.pulse-new { animation: seg-pulse-new 1.6s ease-in-out infinite; }
+@keyframes seg-pulse-meeting {
+  0%, 100% { background: rgba(255, 122, 122, 0.08); }
+  50% { background: rgba(255, 122, 122, 0.45); }
+}
+@keyframes seg-pulse-new {
+  0%, 100% { background: rgba(77, 163, 255, 0.06); }
+  50% { background: rgba(77, 163, 255, 0.32); }
+}
+
 /* Hugs its content instead of sharing the bar equally with Inbox/Slack - it
    carries only a countdown, so it should read as a short, glance-able chip. */
 .seg.compact { flex: 0 0 auto; }
