@@ -77,6 +77,7 @@ const FAKE_CONFIG = {
   showCalendar: true,
   calendarPanelCount: Number((location.hash.match(/cal=(\d)/) || [])[1]) || 2,
   meetingPulseMinutes: 5,
+  meetingBeepMinutes: 1,
   mailPulseMinutes: 2,
   slackPulseMinutes: 2,
   syncPaused: location.hash.includes('paused'),

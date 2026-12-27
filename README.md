@@ -210,6 +210,21 @@ In the vertical layout the panels pivot to a horizontal row (countdown | Next
 columns full-width, so a tall stack of calendar panels would eat height the
 message lists want more.
 
+## Alerts
+
+- **Before a meeting:** the calendar cell in the bar pulses red for the last
+  `meetingPulseMinutes` (default 5) before a timed meeting, and stops when it
+  starts. For the last `meetingBeepMinutes` (default 1) it also beeps every
+  two seconds. Click the calendar cell to silence the beep for that meeting;
+  it also stops on its own when the meeting starts. All-day events never
+  pulse or beep.
+- **New mail or Slack:** the cell pulses blue for `mailPulseMinutes` or
+  `slackPulseMinutes` (default 2) after its count goes up. Hovering over the
+  window ends it early, as it does the "new" dot. The first reading after
+  launch does not count as new.
+
+Set any of these to 0 in Settings to turn it off.
+
 ## Polling, not push
 
 Both sources are polled, so nothing appears sooner than the next check:
@@ -220,6 +235,11 @@ Both sources are polled, so nothing appears sooner than the next check:
 - **Peeking:** no extra polling unless the data is already older than
   `activePollSeconds`, in which case one refresh fires.
 - **Memory:** sampled locally every 5 seconds regardless.
+- **Paused:** the pause button in the bar (or "Pause syncing" in the tray
+  menu) stops the mail, Slack and Calendar checks until you switch it back.
+  With `pauseWhenLocked` on (the default), locking the screen pauses them
+  too, and unlocking catches up straight away. "Refresh now" still works
+  while paused, and memory keeps updating.
 
 Don't push the expanded interval below about 30 seconds. Each Slack check costs
 roughly one API call per conversation and Slack throttles at around 50 a minute.

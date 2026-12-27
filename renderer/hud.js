@@ -117,8 +117,41 @@ function nextTimedEvent() {
   return upcoming.find((ev) => !ev.allDay && ev.startMs > Date.now()) || null;
 }
 
-// The time-driven parts of the bar: the pulsing cells. These run on their own
-// one-second tick so a pulse starts and stops on time, not up to 20 seconds late.
+// Meeting beep: a short double beep, repeated, starting a set number of
+// minutes before a meeting (Settings). It stops when you click the calendar
+// cell or when the meeting starts. Made with Web Audio, so there is no sound
+// file to ship and nothing for the page's content policy to block.
+const BEEP_EVERY_MS = 2000;
+let audioCtx = null;
+let ringingFor = null;   // id of the meeting currently beeping
+let silencedFor = null;  // id of the meeting you clicked to silence
+let lastBeepAt = 0;
+
+function beep() {
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime;
+    for (const offset of [0, 0.2]) {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 880;
+      // A quick fade in and out, so each beep starts and ends without a click.
+      gain.gain.setValueAtTime(0.0001, t + offset);
+      gain.gain.exponentialRampToValueAtTime(0.3, t + offset + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + offset + 0.14);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(t + offset);
+      osc.stop(t + offset + 0.15);
+    }
+  } catch (e) { /* no audio device: the red pulse still shows */ }
+}
+
+// The time-driven parts of the bar: the pulsing cells and the meeting beep.
+// These run on their own one-second tick so they start and stop on time, not
+// up to 20 seconds late.
 function paintAlerts() {
   if (!state || !cfg) return;
   const now = Date.now();
@@ -126,7 +159,19 @@ function paintAlerts() {
   const ev = cfg.showCalendar && c.ok ? nextTimedEvent() : null;
   const leadMs = (cfg.meetingPulseMinutes || 0) * 60000;
   const meetingSoon = !!(ev && leadMs > 0 && ev.startMs - now <= leadMs);
-  $('seg-calendar').classList.toggle('pulse-meeting', meetingSoon);
+  const seg = $('seg-calendar');
+  seg.classList.toggle('pulse-meeting', meetingSoon);
+
+  const beepMs = (cfg.meetingBeepMinutes || 0) * 60000;
+  const ring = !!(ev && beepMs > 0 && ev.startMs - now <= beepMs && silencedFor !== ev.id);
+  ringingFor = ring ? ev.id : null;
+  if (ring && now - lastBeepAt >= BEEP_EVERY_MS) {
+    lastBeepAt = now;
+    beep();
+  }
+  // While ringing the cell stops being a drag handle, so a click reaches it.
+  seg.classList.toggle('ringing', ring);
+  seg.title = ring ? 'Meeting starting - click to silence' : (seg.dataset.baseTitle || '');
   $('seg-gmail').classList.toggle('pulse-new', cfg.showGmail && cellPulsing('gmail'));
   $('seg-slack').classList.toggle('pulse-new', cfg.showSlack && cellPulsing('slack'));
 }
@@ -155,9 +200,10 @@ function paintBar() {
   calCount.textContent = parts.count;
   $('cal-bar-unit').textContent = parts.unit;
   $('cal-bar-dot').className = `dot${c.needsSetup || c.needsReconsent ? ' setup' : c.error ? ' err' : parts.now ? ' now' : ''}`;
-  $('seg-calendar').title = c.needsSetup ? 'Not connected - open Settings'
+  $('seg-calendar').dataset.baseTitle = c.needsSetup ? 'Not connected - open Settings'
     : c.needsReconsent ? 'Sign in with Google again to grant Calendar access'
     : c.error || (next ? next.title : 'No upcoming events');
+  $('seg-calendar').title = $('seg-calendar').dataset.baseTitle;
 
   const s = state.slack || {};
   show($('seg-slack'), cfg.showSlack);
@@ -525,6 +571,13 @@ $('btn-pause').addEventListener('click', () => setConfig({ syncPaused: !cfg.sync
 $('btn-refresh').addEventListener('click', () => window.hud.pollNow());
 $('btn-settings').addEventListener('click', () => window.hud.openSettings());
 $('slack-mark').addEventListener('click', () => window.hud.slackMarkSeen(state.slack.items));
+// Clicking the calendar cell silences the beep for this meeting only; the
+// next one still beeps. The cell only takes clicks while it is ringing.
+$('seg-calendar').addEventListener('click', () => {
+  if (!ringingFor) return;
+  silencedFor = ringingFor;
+  paintAlerts();
+});
 
 // The rail opens the memory detail panel, expanding the window if it has to.
 // Closing it again undoes that expand only if the rail is what caused it.

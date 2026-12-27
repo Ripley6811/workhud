@@ -106,6 +106,9 @@ body.expanded #bar { border-bottom: 1px solid var(--line); }
    each one lasts is set in Settings. */
 .seg.pulse-meeting { animation: seg-pulse-meeting 1.2s ease-in-out infinite; }
 .seg.pulse-new { animation: seg-pulse-new 1.6s ease-in-out infinite; }
+/* Beeping: the cell becomes clickable (not a drag handle) so a click can
+   silence it. */
+.seg.ringing { -webkit-app-region: no-drag; cursor: pointer; }
 @keyframes seg-pulse-meeting {
   0%, 100% { background: rgba(255, 122, 122, 0.08); }
   50% { background: rgba(255, 122, 122, 0.45); }

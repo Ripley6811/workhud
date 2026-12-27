@@ -12,6 +12,10 @@ const calendar = require('./src/sources/calendar');
 
 const isMac = process.platform === 'darwin';
 
+// The meeting beep has to sound with nobody clicking first. Chromium normally
+// holds audio back until the page has had a click or a key press.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
 let hud = null;
 let settings = null;
 let tray = null;

@@ -49,7 +49,7 @@ $('processCount').addEventListener('change', (e) => save({ processCount: Number(
 $('gmailQuery').addEventListener('change', (e) => save({ gmailQuery: e.target.value.trim() }));
 $('calendarPanelCount').addEventListener('change', (e) => save({ calendarPanelCount: Number(e.target.value) }, true));
 
-const MINUTE_FIELDS = ['meetingPulseMinutes', 'mailPulseMinutes', 'slackPulseMinutes'];
+const MINUTE_FIELDS = ['meetingPulseMinutes', 'meetingBeepMinutes', 'mailPulseMinutes', 'slackPulseMinutes'];
 for (const key of MINUTE_FIELDS) {
   $(key).addEventListener('change', (e) => save({ [key]: Number(e.target.value) }, true));
 }
