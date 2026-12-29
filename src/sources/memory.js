@@ -1,4 +1,4 @@
-// System memory, top processes, and disk space.
+// System memory, memory per app, and disk space.
 //
 // os.freemem() means different things per platform: on Windows it is close to
 // "available", but on macOS it counts only wholly free pages, which would report
@@ -96,64 +96,95 @@ async function disks() {
   return out;
 }
 
-/* -------------------------------------------------------------- processes */
+/* ------------------------------------------------------------------- apps */
 
-async function topProcesses(n = 5) {
-  try {
-    if (process.platform === 'win32') {
-      const out = await run('tasklist', ['/FO', 'CSV', '/NH']);
-      const rows = out.split(/\r?\n/).map((line) => {
-        // "name.exe","pid","session","1","123,456 K"
-        const cols = line.match(/"([^"]*)"/g);
-        if (!cols || cols.length < 5) return null;
-        const strip = (s) => s.slice(1, -1);
-        const kb = Number(strip(cols[4]).replace(/[^\d]/g, ''));
-        return kb ? { name: strip(cols[0]).replace(/\.exe$/i, ''), bytes: kb * 1024 } : null;
-      }).filter(Boolean);
-      return merge(rows, n);
-    }
-    // macOS and Linux: rss is in kilobytes.
-    const out = await run('ps', ['-Axo', 'rss=,comm=']);
-    const rows = out.split(/\r?\n/).map((line) => {
-      const m = line.trim().match(/^(\d+)\s+(.*)$/);
-      if (!m) return null;
-      return { name: m[2].split('/').pop(), bytes: Number(m[1]) * 1024 };
-    }).filter(Boolean);
-    return merge(rows, n);
-  } catch {
-    return [];
+// Short names for apps whose own names are easy to mix up. "Aibo" is what
+// Claude Duet's process appears to be called; the rest are the app names.
+const FRIENDLY = { Claude: 'CDesk', 'Claude Duet': 'Duet', Aibo: 'Duet' };
+
+const UNIT = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
+
+// `top -stats pid,mem` prints a header block and then rows like "412  1261M+".
+function parseTop(out) {
+  const by = new Map();
+  for (const line of out.split(/\r?\n/)) {
+    const m = line.match(/^\s*(\d+)[*+-]?\s+(\d+(?:\.\d+)?)([BKMGT])[+-]?\s*$/);
+    if (m) by.set(Number(m[1]), Number(m[2]) * UNIT[m[3]]);
   }
+  return by;
 }
 
-// Chrome and friends are dozens of processes; sum them under one name.
-function merge(rows, n) {
+// An app is many processes, and its helpers have names of their own. What they
+// share is living inside the app's bundle, so everything under the outermost
+// Something.app counts as Something. That is one row per app, the way the Force
+// Quit window lists them.
+function parsePs(out, footprints = new Map()) {
+  return out.split(/\r?\n/).map((line) => {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*\S)\s*$/);
+    if (!m) return null;
+    const bundle = m[3].match(/^(.*?\/([^/]+)\.app)\//);
+    const name = bundle ? bundle[2] : m[3].split('/').pop();
+    return {
+      name: bundle && Object.hasOwn(FRIENDLY, name) ? FRIENDLY[name] : name,
+      bytes: footprints.get(Number(m[1])) ?? Number(m[2]) * 1024, // rss is in kilobytes
+      path: bundle ? bundle[1] : null,
+    };
+  }).filter(Boolean);
+}
+
+// Every app with its total memory, heaviest first. `source` says how it was
+// measured, because figures from different sources cannot be compared.
+async function apps() {
+  if (process.platform === 'win32') {
+    const out = await run('tasklist', ['/FO', 'CSV', '/NH']);
+    const rows = out.split(/\r?\n/).map((line) => {
+      // "name.exe","pid","session","1","123,456 K"
+      const cols = line.match(/"([^"]*)"/g);
+      if (!cols || cols.length < 5) return null;
+      const strip = (s) => s.slice(1, -1);
+      const kb = Number(strip(cols[4]).replace(/[^\d]/g, ''));
+      return kb ? { name: strip(cols[0]).replace(/\.exe$/i, ''), bytes: kb * 1024, path: null } : null;
+    }).filter(Boolean);
+    return { source: 'tasklist', apps: merge(rows) };
+  }
+  // On macOS, ps only counts what is in RAM right now, so an app whose memory
+  // has been compressed or swapped out looks small exactly when it matters.
+  // top reports the whole footprint. ps is still needed for the paths.
+  const [ps, top] = await Promise.all([
+    run('ps', ['-axo', 'pid=,rss=,comm=']),
+    process.platform === 'darwin' ? run('top', ['-l', '1', '-stats', 'pid,mem'], 10000) : '',
+  ]);
+  const footprints = parseTop(top);
+  return { source: footprints.size ? 'top' : 'ps', apps: merge(parsePs(ps, footprints)) };
+}
+
+function merge(rows) {
   const by = new Map();
-  for (const r of rows) by.set(r.name, (by.get(r.name) || 0) + r.bytes);
-  return [...by.entries()]
-    .map(([name, bytes]) => ({ name, bytes }))
-    .sort((a, b) => b.bytes - a.bytes)
-    .slice(0, n);
+  for (const r of rows) {
+    const a = by.get(r.name) || { name: r.name, bytes: 0, path: null };
+    a.bytes += r.bytes;
+    a.path = a.path || r.path;
+    by.set(r.name, a);
+  }
+  return [...by.values()].sort((a, b) => b.bytes - a.bytes);
 }
 
 /* ----------------------------------------------------------------- sample */
 
-// `withDetail` adds the process list and disk figures, which are only worth
-// gathering on the slow poll. The fast 5s tick asks for memory alone.
-async function sample({ withDetail = false, processCount = 5 } = {}) {
+// `withDetail` adds the disk figures, which are only worth gathering on the slow
+// poll. The fast 5s tick asks for memory alone. Apps have their own timer.
+async function sample({ withDetail = false } = {}) {
   const { total, used } = await usedBytes();
   const pct = total ? used / total : 0;
   history.push(pct);
   if (history.length > HISTORY) history.shift();
 
   const out = { ok: true, total, used, pct, history: history.slice() };
-  // These keys must be absent, not undefined, when we did not sample them: the
+  // This key must be absent, not undefined, when we did not sample it: the
   // caller merges this over the last reading, and an explicit `undefined` would
-  // wipe the good values it is merging onto.
-  if (withDetail) {
-    out.processes = await topProcesses(processCount);
-    out.disks = await disks();
-  }
+  // wipe the good value it is merging onto.
+  if (withDetail) out.disks = await disks();
   return out;
 }
 
-module.exports = { sample, topProcesses, disks };
+module.exports = { sample, apps, disks, parsePs, parseTop, merge };

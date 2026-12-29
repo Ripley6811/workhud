@@ -40,7 +40,7 @@ paint.hudOpacity = bindRange('hudOpacity', 'hudOpacity', (v) => `${v}%`, (v) => 
 
 for (const key of ['showGmail', 'showSlack', 'showCalendar', 'showMemory', 'showMemoryColumn', 'showDisks',
                    'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical',
-                   'syncPaused', 'pauseWhenLocked']) {
+                   'syncPaused', 'pauseWhenLocked', 'alertOpensList', 'memoryNotify', 'memorySiren', 'showQuitButtons']) {
   bindCheckbox(key, key);
 }
 
@@ -49,8 +49,9 @@ $('processCount').addEventListener('change', (e) => save({ processCount: Number(
 $('gmailQuery').addEventListener('change', (e) => save({ gmailQuery: e.target.value.trim() }));
 $('calendarPanelCount').addEventListener('change', (e) => save({ calendarPanelCount: Number(e.target.value) }, true));
 
-const MINUTE_FIELDS = ['meetingPulseMinutes', 'meetingBeepMinutes', 'mailPulseMinutes', 'slackPulseMinutes'];
-for (const key of MINUTE_FIELDS) {
+const NUMBER_FIELDS = ['meetingPulseMinutes', 'meetingBeepMinutes', 'mailPulseMinutes', 'slackPulseMinutes',
+                       'memoryAlertPct', 'appLimitGB', 'growthGB'];
+for (const key of NUMBER_FIELDS) {
   $(key).addEventListener('change', (e) => save({ [key]: Number(e.target.value) }, true));
 }
 
@@ -121,6 +122,8 @@ $('slackDisconnect').addEventListener('click', async () => {
 });
 
 $('resetPosition').addEventListener('click', () => window.hud.resetPosition());
+$('tryAlert').addEventListener('click', () => window.hud.tryAlert());
+$('quitButtonsField').hidden = !window.hud.isMac;
 $('refreshNow').addEventListener('click', () => window.hud.pollNow());
 $('quitApp').addEventListener('click', () => window.hud.quit());
 
@@ -143,14 +146,14 @@ async function refresh() {
   $('processCount').value = cfg.processCount;
   $('gmailQuery').value = cfg.gmailQuery;
   $('calendarPanelCount').value = cfg.calendarPanelCount;
-  for (const key of MINUTE_FIELDS) $(key).value = cfg[key];
+  for (const key of NUMBER_FIELDS) $(key).value = cfg[key];
   $('hudHeight').value = cfg.hudHeight;
   $('hudOpacity').value = Math.round(cfg.hudOpacity * 100);
   for (const fn of Object.values(paint)) fn();
 
   for (const key of ['showGmail', 'showSlack', 'showCalendar', 'showMemory', 'showMemoryColumn', 'showDisks',
                      'launchAtLogin', 'slackOpenInBrowser', 'pinned', 'expanded', 'hoverPeek', 'showInTaskbar', 'vertical',
-                   'syncPaused', 'pauseWhenLocked']) {
+                   'syncPaused', 'pauseWhenLocked', 'alertOpensList', 'memoryNotify', 'memorySiren', 'showQuitButtons']) {
     $(key).checked = !!cfg[key];
   }
 

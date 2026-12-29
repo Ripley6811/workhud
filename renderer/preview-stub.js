@@ -55,8 +55,11 @@ const FAKE_STATE = {
       { name: 'C:', total: 999999999000, free: 442000000000, used: 557999999000, pct: 0.558 },
       { name: 'D:', total: 1999999999000, free: 1320000000000, used: 679999999000, pct: 0.34 },
     ],
+    // Add slow or fast to the URL's hash to see the two alert levels.
+    alert: location.hash.includes('fast') ? { level: 2, cause: { name: 'chrome', bytes: 6012345088 } }
+      : location.hash.includes('slow') ? { level: 1, cause: { name: 'chrome', bytes: 6012345088 } } : { level: 0 },
     processes: [
-      { name: 'chrome', bytes: 4912345088 },
+      { name: 'chrome', bytes: 6012345088, over: true, canQuit: true },
       { name: 'Code', bytes: 2310000000 },
       { name: 'slack', bytes: 1180000000 },
       { name: 'java', bytes: 902000000 },
@@ -91,6 +94,9 @@ const FAKE_CONFIG = {
   activePollSeconds: 60,
   maxItems: 25,
   processCount: 5,
+  memoryAlertPct: 88,
+  memorySiren: location.hash.includes('siren'),
+  showQuitButtons: location.hash.includes('quit'),
   showDisks: true,
 };
 
@@ -103,10 +109,14 @@ window.hud = {
   resetPosition: async () => {},
   openExternal: async (url) => console.log('openExternal', url),
   slackMarkSeen: async () => {},
-  topProcesses: async () => FAKE_STATE.memory.processes,
+  isMac: true,
+  tryAlert: async () => {},
+  forceQuit: async () => ({ ok: false, needsPermission: true }),
+  quitApp: async () => ({ ok: true }),
   listDisks: async () => FAKE_STATE.memory.disks,
   onState: () => {},
   onMemory: () => {},
+  onOpenAppList: () => {},
   onPeek: () => {},
   onHover: () => {},
 };
