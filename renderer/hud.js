@@ -297,6 +297,7 @@ function paintMemory(m) {
   const alert = m.alert || { level: 0 };
   $('rail').classList.toggle('alert-slow', alert.level === 1);
   $('rail').classList.toggle('alert-fast', alert.level === 2);
+  $('btn-force-quit').classList.toggle('alert', alert.level > 0);
 
   const lines = [];
   if (alert.level === 2) lines.push(`${alert.cause.name} is growing fast: ${bytes(alert.cause.bytes)}`, '');
@@ -445,23 +446,26 @@ function paintUsedGauge(g, used, total) {
   return frac;
 }
 
-// Opens the macOS Force Quit window. The note underneath says what to do when
-// macOS will not let it.
+// Opens the macOS Force Quit window, from the bomb on the bar or the button in
+// the memory panel. If macOS will not allow it, the panel says what to do.
+let forceQuitNote = '';
+async function openForceQuit() {
+  const r = await window.hud.forceQuit();
+  forceQuitNote = r.ok ? ''
+    : r.needsPermission ? 'Allow WorkHUD under System Settings > Privacy & Security > Accessibility, then try again.'
+    : `macOS did not allow it, so each app now has its own Quit button. (${r.error})`;
+  if (forceQuitNote) await openAppList(); // the bar has no room for a message
+  if (cfg.showMemoryColumn) paintMemoryColumn();
+}
+
 function forceQuitRow() {
-  const box = el('div', 'force-quit');
+  const row = el('div', 'force-quit');
   const b = el('button', 'ghost', 'Open Force Quit');
+  b.addEventListener('click', openForceQuit);
+  row.appendChild(b);
   const note = el('div', 'note');
-  show(note, false);
-  b.addEventListener('click', async () => {
-    const r = await window.hud.forceQuit();
-    note.textContent = r.ok ? ''
-      : r.needsPermission ? 'Allow WorkHUD under System Settings > Privacy & Security > Accessibility, then try again.'
-      : `macOS did not allow it, so each app now has its own Quit button. (${r.error})`;
-    show(note, !r.ok);
-  });
-  box.appendChild(b);
-  box.appendChild(note);
-  return box;
+  row.appendChild(note);
+  return { row, note };
 }
 
 function buildMemoryDom(body) {
@@ -481,9 +485,11 @@ function buildMemoryDom(body) {
   const procs = el('div');
   body.appendChild(procHead);
   body.appendChild(procs);
-  if (window.hud.isMac) body.appendChild(forceQuitRow());
+  const forceQuit = forceQuitRow();
+  show(forceQuit.row, !!window.hud.isMac);
+  body.appendChild(forceQuit.row);
 
-  return { ram, disks, diskHead, procs, procHead, diskKey: null, diskRows: [], procKey: null, procRows: [] };
+  return { ram, disks, diskHead, procs, procHead, forceQuit, diskKey: null, diskRows: [], procKey: null, procRows: [] };
 }
 
 function paintMemoryColumn() {
@@ -495,6 +501,8 @@ function paintMemoryColumn() {
   const ramFrac = paintUsedGauge(memoryDom.ram, m.used || 0, m.total || 0);
   memoryDom.ram.row.title = `RAM - ${bytes(m.used)} used of ${bytes(m.total)} (${pct(ramFrac)} used)`;
   $('memory-meta').textContent = '';
+  memoryDom.forceQuit.note.textContent = forceQuitNote;
+  show(memoryDom.forceQuit.note, !!forceQuitNote);
 
   const disks = cfg.showDisks ? (m.disks || []) : [];
   show(memoryDom.diskHead, disks.length > 0);
@@ -658,6 +666,8 @@ $('btn-expand').addEventListener('click', () => setConfig({ expanded: !cfg.expan
 $('btn-pin').addEventListener('click', () => setConfig({ pinned: !cfg.pinned }));
 $('btn-pause').addEventListener('click', () => setConfig({ syncPaused: !cfg.syncPaused }));
 $('btn-refresh').addEventListener('click', () => window.hud.pollNow());
+show($('btn-force-quit'), !!window.hud.isMac);
+$('btn-force-quit').addEventListener('click', openForceQuit);
 $('btn-settings').addEventListener('click', () => window.hud.openSettings());
 $('slack-mark').addEventListener('click', () => window.hud.slackMarkSeen(state.slack.items));
 // Clicking the calendar cell silences the beep for this meeting only; the
@@ -671,9 +681,9 @@ $('seg-calendar').addEventListener('click', () => {
 // The rail opens the memory detail panel, expanding the window if it has to.
 // Closing it again undoes that expand only if the rail is what caused it.
 function openAppList() {
-  if (cfg.showMemoryColumn && cfg.expanded) return;
+  if (cfg.showMemoryColumn && cfg.expanded) return undefined;
   railOpened = !cfg.expanded;
-  setConfig({ showMemoryColumn: true, expanded: true });
+  return setConfig({ showMemoryColumn: true, expanded: true });
 }
 window.hud.onOpenAppList(() => { if (cfg) openAppList(); });
 

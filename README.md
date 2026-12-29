@@ -117,6 +117,7 @@ Cross-building a signed macOS app from Windows is not possible — run
 | Pin | Keep the window above everything else |
 | ↻ | Refresh now |
 | ⚙ | Settings |
+| Bomb | Open the macOS Force Quit window (macOS only) |
 | Memory rail (right edge) | Click to open the memory detail panel; hover for a summary |
 | Hovering the bar, while collapsed | Previews the dashboard; closes as soon as you leave the bar (Settings can turn this off) |
 
@@ -299,7 +300,8 @@ The limits and switches are under **Memory alert** in Settings, along with **Try
 the alert**, which plays both levels. The rules live in `src/memory-watch.js`
 and are covered by `npm test`.
 
-**Open Force Quit** (macOS) presses Cmd+Option+Esc, because macOS offers no
+**Open Force Quit** (macOS), the bomb on the bar or the button under the app
+list, presses Cmd+Option+Esc, because macOS offers no
 command for that window. It needs the Accessibility permission. If macOS reports
 an error, WorkHUD turns on a Quit button for each app instead; Settings can turn
 those on too.
