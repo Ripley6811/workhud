@@ -297,7 +297,6 @@ function paintMemory(m) {
   const alert = m.alert || { level: 0 };
   $('rail').classList.toggle('alert-slow', alert.level === 1);
   $('rail').classList.toggle('alert-fast', alert.level === 2);
-  $('btn-force-quit').classList.toggle('alert', alert.level > 0);
 
   const lines = [];
   if (alert.level === 2) lines.push(`${alert.cause.name} is growing fast: ${bytes(alert.cause.bytes)}`, '');

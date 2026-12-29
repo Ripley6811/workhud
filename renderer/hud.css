@@ -168,8 +168,7 @@ body.expanded .preview { display: none; }
 /* The chevron glyph runs heavier than the rest of the row. */
 #btn-expand { font-size: 10px; }
 .icon-btn[hidden] { display: none; }
-/* Red during an alert, when it is most likely to be wanted. */
-#btn-force-quit.alert { color: var(--bad); }
+#btn-force-quit { color: var(--bad); }
 #btn-force-quit:hover { color: var(--bad); background: rgba(255, 122, 122, 0.16); }
 #btn-pause { font-size: 9px; letter-spacing: -1px; }
 #btn-pause.paused { font-size: 11px; letter-spacing: 0; color: var(--warn); background: rgba(240, 179, 86, 0.16); }
