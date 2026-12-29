@@ -98,9 +98,9 @@ async function disks() {
 
 /* ------------------------------------------------------------------- apps */
 
-// Short names for apps whose own names are easy to mix up. "Aibo" is what
-// Claude Duet's process appears to be called; the rest are the app names.
-const FRIENDLY = { Claude: 'CDesk', 'Claude Duet': 'Duet', Aibo: 'Duet' };
+// Clearer names for apps that are easy to mix up. "Aibo" is what Claude Duet's
+// process appears to be called.
+const FRIENDLY = { Claude: 'Claude Desktop', Aibo: 'Claude Duet' };
 
 const UNIT = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3, T: 1024 ** 4 };
 

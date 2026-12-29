@@ -35,11 +35,11 @@ test('reads top rows and skips its header', () => {
 
 test('one row per app, helpers included, both Claude apps apart', () => {
   const by = Object.fromEntries(merge(parsePs(PS, parseTop(TOP))).map((a) => [a.name, a]));
-  assert.deepEqual(Object.keys(by).sort(), ['CDesk', 'Duet', 'Google Chrome', 'launchd']);
+  assert.deepEqual(Object.keys(by).sort(), ['Claude Desktop', 'Claude Duet', 'Google Chrome', 'launchd']);
   assert.equal(by['Google Chrome'].bytes, 1733 * MB);
-  assert.equal(by.CDesk.bytes, 2560 * MB);
-  assert.equal(by.Duet.bytes, 706 * MB);
-  assert.equal(by.CDesk.path, '/Applications/Claude.app');
+  assert.equal(by['Claude Desktop'].bytes, 2560 * MB);
+  assert.equal(by['Claude Duet'].bytes, 706 * MB);
+  assert.equal(by['Claude Desktop'].path, '/Applications/Claude.app');
   assert.equal(by.launchd.path, null);
 });
 

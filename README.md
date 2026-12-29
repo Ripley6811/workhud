@@ -268,8 +268,9 @@ Memory per app comes from `tasklist` on Windows, `ps` on Linux, and `top` plus
 `ps` on macOS. `ps` alone only counts what is in RAM right now, so an app whose
 memory was compressed or swapped looks small; `top` reports the whole footprint.
 On macOS every process inside the same outermost `.app` is added to one row, as
-the Force Quit window does. Two rows get short names: Claude is **CDesk** and
-Claude Duet is **Duet** (`FRIENDLY` in `src/sources/memory.js`).
+the Force Quit window does. The Claude app is listed as
+**Claude Desktop**, to tell it from **Claude Duet** (`FRIENDLY` in
+`src/sources/memory.js`).
 
 Memory refreshes every 5 seconds, apps every 30 seconds and disks on the slow
 poll. `sample()` **omits** the disks key when it did not measure them rather than
