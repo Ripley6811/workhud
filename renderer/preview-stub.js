@@ -111,7 +111,7 @@ window.hud = {
   slackMarkSeen: async () => {},
   isMac: true,
   tryAlert: async () => {},
-  forceQuit: async () => ({ ok: false, needsPermission: true }),
+  forceQuit: async () => {},
   quitApp: async () => ({ ok: true }),
   listDisks: async () => FAKE_STATE.memory.disks,
   onState: () => {},

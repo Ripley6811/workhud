@@ -301,10 +301,16 @@ the alert**, which plays both levels. The rules live in `src/memory-watch.js`
 and are covered by `npm test`.
 
 **Open Force Quit** (macOS), the bomb on the bar or the button under the app
-list, presses Cmd+Option+Esc, because macOS offers no
-command for that window. It needs the Accessibility permission. If macOS reports
-an error, WorkHUD turns on a Quit button for each app instead; Settings can turn
-those on too.
+list, presses Cmd+Option+Esc, because macOS offers no command for that window.
+It needs the Accessibility permission, which the built app asks for once.
+
+- Run with `npm start`, macOS holds the app that launched WorkHUD responsible (a
+  terminal, an editor, Claude Code), so the test version does not ask.
+- The build is not signed with a stable identity, so macOS treats every new
+  version as a different app and the permission has to be given again.
+
+If pressing the keys fails, WorkHUD turns on a Quit button for each app instead;
+Settings can turn those on too.
 
 ## Where things live
 

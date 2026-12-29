@@ -274,8 +274,6 @@ body.expanded .preview { display: none; }
 .proc.over .who, .proc.over .when { color: var(--bad); font-weight: 600; }
 .proc.flash { animation: rail-slow 1.2s ease-in-out infinite; }
 .force-quit { padding: 8px 12px; }
-.force-quit .note { margin-top: 6px; color: var(--muted); font-size: 11px; }
-.force-quit .note[hidden] { display: none; }
 .proc .bar { flex: 1 1 auto; height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
 .proc .bar i { display: block; height: 100%; background: var(--accent); opacity: .7; }
 .proc .when { flex: 0 0 4.5rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }

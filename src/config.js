@@ -34,6 +34,7 @@ const DEFAULTS = {
   memorySiren: false,       // sound a siren when a heavy app is growing fast
   memoryNotify: true,       // system notification when an alert starts
   alertOpensList: true,     // open the app list by itself when an alert starts
+  accessibilityAskedFor: '', // the copy of the app macOS has already asked about
   showQuitButtons: false,   // macOS: a Quit button on each app in the list
   gmailQuery: 'is:unread in:inbox',
   maxItems: 25,

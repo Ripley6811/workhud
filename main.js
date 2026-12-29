@@ -547,20 +547,56 @@ function osascript(args) {
 
 // macOS has no command for opening the Force Quit window, so this presses its
 // keyboard shortcut, Cmd+Option+Esc. Pressing keys needs the Accessibility
-// permission; asking with `true` makes macOS show its own prompt for it.
+// permission.
+//
+// macOS gives that permission to whichever app is responsible for the process.
+// Run from source, that is the terminal or editor that ran npm start, not
+// WorkHUD, so a test version never asks. The packaged app asks once. After that
+// a click explains what to do instead of raising the system prompt again.
+//
+// Help is a message box rather than text in the panel, so that a click on the
+// bar never changes whether the panel is open.
 async function openForceQuit() {
-  if (!isMac) return { ok: false, error: 'Only available on macOS.' };
-  if (!systemPreferences.isTrustedAccessibilityClient(true)) {
-    return { ok: false, needsPermission: true };
+  if (!isMac) return;
+  if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+    if (!app.isPackaged) {
+      await dialog.showMessageBox({
+        type: 'info',
+        message: 'This test version cannot open Force Quit',
+        detail: 'macOS would give the permission to the app that started WorkHUD, not to WorkHUD itself. Press Cmd+Option+Esc instead, or use the built app.',
+      });
+      return;
+    }
+    // Remembered per copy of the app, since each needs its own permission.
+    if (config.load().accessibilityAskedFor !== process.execPath) {
+      config.save({ accessibilityAskedFor: process.execPath });
+      systemPreferences.isTrustedAccessibilityClient(true); // the system prompt
+      return;
+    }
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      message: 'WorkHUD needs permission to open Force Quit',
+      detail: 'Turn on WorkHUD under Privacy & Security > Accessibility. If it is already on, remove it with the minus button and add it again, because an update makes macOS forget it.\n\nUntil then, Cmd+Option+Esc opens the same window.',
+      buttons: ['OK', 'Open System Settings'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response === 1) {
+      shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+    }
+    return;
   }
   const r = await osascript(['-e',
     'tell application "System Events" to key code 53 using {command down, option down}']);
+  if (r.ok) return;
   // The agreed backup: if this cannot work here, offer Quit on each app instead.
-  if (!r.ok) {
-    config.save({ showQuitButtons: true });
-    broadcast();
-  }
-  return r;
+  config.save({ showQuitButtons: true });
+  broadcast();
+  await dialog.showMessageBox({
+    type: 'warning',
+    message: 'macOS did not let WorkHUD open Force Quit',
+    detail: `Each app in the memory list now has its own Quit button. Cmd+Option+Esc also opens Force Quit.\n\n${r.error}`,
+  });
 }
 
 // Only real apps, and not the parts of macOS that happen to be packaged as one.
