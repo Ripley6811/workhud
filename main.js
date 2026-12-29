@@ -1,7 +1,8 @@
 const path = require('path');
+const { execFile } = require('child_process');
 const {
   app, BrowserWindow, Tray, Menu, ipcMain, screen, shell,
-  nativeImage, powerMonitor, dialog,
+  nativeImage, powerMonitor, dialog, Notification, systemPreferences,
 } = require('electron');
 
 const config = require('./src/config');
@@ -9,6 +10,7 @@ const google = require('./src/sources/google');
 const slack = require('./src/sources/slack');
 const memory = require('./src/sources/memory');
 const calendar = require('./src/sources/calendar');
+const { createWatcher } = require('./src/memory-watch');
 
 const isMac = process.platform === 'darwin';
 
@@ -21,6 +23,7 @@ let settings = null;
 let tray = null;
 let pollTimer = null;
 let memTimer = null;
+let appTimer = null;
 let saveBoundsTimer = null;
 // A peek is a temporary expand driven by the mouse. It deliberately does not
 // touch cfg.expanded, so whatever mode you chose survives it.
@@ -378,6 +381,7 @@ async function poll(reason = 'timer') {
 
   const cfg = config.load();
   const jobs = [];
+  if (reason === 'manual') refreshApps();
 
   jobs.push(
     (cfg.showGmail
@@ -401,9 +405,9 @@ async function poll(reason = 'timer') {
   );
 
   jobs.push(
-    memory.sample({ withDetail: true, processCount: cfg.processCount })
-      .then((r) => { state.memory = r; })
-      .catch((e) => { state.memory = { ok: false, error: e.message, pct: 0, history: [] }; })
+    memory.sample({ withDetail: true })
+      .then((r) => { state.memory = { ...state.memory, ...r }; })
+      .catch((e) => { state.memory = { ...state.memory, ok: false, error: e.message }; })
   );
 
   await Promise.all(jobs);
@@ -434,6 +438,189 @@ function schedulePoll() {
   const cfg = config.load();
   const ms = cfg.expanded ? cfg.activePollSeconds * 1000 : cfg.pollMinutes * 60 * 1000;
   pollTimer = setTimeout(() => poll('timer'), ms);
+}
+
+/* ------------------------------------------------------------ memory alert */
+
+const APP_TICK_MS = 30000;
+const ALERT_COOLDOWN_MS = 5 * 60000; // an alert that comes and goes interrupts you once
+const watcher = createWatcher();
+let apps = [];
+let appsBusy = false;
+let alertLevel = 0;
+const lastAnnounced = { 1: -Infinity, 2: -Infinity };
+let notice = null;    // kept so the notification's click handler is not collected
+let demo = null;      // { level, cause } while "Try the alert" is playing
+let demoTimer = null;
+
+async function refreshApps() {
+  if (appsBusy) return; // a struggling Mac can take longer than one tick
+  appsBusy = true;
+  try {
+    const r = await memory.apps();
+    if (r.apps.length) {
+      apps = r.apps;
+      watcher.record(r.apps, r.source, Date.now());
+    }
+  } catch { /* keep the last list */ } finally {
+    appsBusy = false;
+  }
+  updateAlert();
+}
+
+// Works out the alert from the latest readings, tells the window, and announces
+// an alert that has just started or got worse.
+function updateAlert() {
+  const cfg = config.load();
+  const now = Date.now();
+  const real = watcher.assess({
+    pct: state.memory.pct || 0,
+    alertPct: cfg.memoryAlertPct,
+    appLimitGB: cfg.appLimitGB,
+    growthGB: cfg.growthGB,
+    now,
+  });
+  const alert = demo ? { ...real, ...demo } : real;
+  state.memory = {
+    ...state.memory,
+    alert: { ...alert, quiet: screenLocked }, // no siren while you are away
+    processes: apps.slice(0, cfg.processCount).map((a) => ({
+      name: a.name,
+      bytes: a.bytes,
+      over: alert.heavy.includes(a.name),
+      canQuit: canQuit(a),
+    })),
+  };
+  if (hud && !hud.isDestroyed()) hud.webContents.send('memory', state.memory);
+
+  if (alert.level > alertLevel) announce(alert, now);
+  alertLevel = alert.level;
+}
+
+function announce(alert, now) {
+  const cfg = config.load();
+  if (!demo) {
+    if (now - lastAnnounced[alert.level] < ALERT_COOLDOWN_MS) return;
+    lastAnnounced[alert.level] = now;
+  }
+  if (cfg.alertOpensList) openAppList();
+  if (!cfg.memoryNotify || !Notification.isSupported()) return;
+  const gb = (n) => `${(n / 1024 ** 3).toFixed(1)} GB`;
+  const { name, bytes, gained } = alert.cause;
+  notice = new Notification(alert.level === 2
+    ? { title: `${name} is using memory fast`, body: `It gained ${gb(gained)} in about 3 minutes and is now at ${gb(bytes)}.` }
+    : { title: 'Memory is almost full', body: `${Math.round(state.memory.pct * 100)}% used. ${name} is the biggest app, at ${gb(bytes)}.` });
+  notice.on('click', openAppList);
+  notice.show();
+}
+
+function openAppList() {
+  if (!hud || hud.isDestroyed() || !config.load().showMemory) return;
+  if (!hud.isVisible()) hud.showInactive(); // do not steal the keyboard
+  hud.webContents.send('open-app-list');
+}
+
+// Real alerts are hard to cause on purpose, so Settings can play one: five
+// seconds of the slow pulse, then five of the quick one.
+function tryAlert() {
+  clearTimeout(demoTimer);
+  const cause = { name: 'Test app', bytes: 6 * 1024 ** 3, gained: 1.2 * 1024 ** 3 };
+  alertLevel = 0;
+  demo = { level: 1, cause };
+  updateAlert();
+  demoTimer = setTimeout(() => {
+    demo = { level: 2, cause };
+    updateAlert();
+    demoTimer = setTimeout(() => { demo = null; updateAlert(); }, 5000);
+  }, 5000);
+}
+
+/* -------------------------------------------------------------- force quit */
+
+function osascript(args) {
+  return new Promise((resolve) => {
+    // Generous, because macOS may be waiting for an answer to its own prompt.
+    execFile('osascript', args, { timeout: 60000 }, (err, _out, stderr) =>
+      resolve(err ? { ok: false, error: String(stderr || err.message).trim() } : { ok: true }));
+  });
+}
+
+// macOS has no command for opening the Force Quit window, so this presses its
+// keyboard shortcut, Cmd+Option+Esc. Pressing keys needs the Accessibility
+// permission.
+//
+// macOS gives that permission to whichever app is responsible for the process.
+// Run from source, that is the terminal or editor that ran npm start, not
+// WorkHUD, so a test version never asks. The packaged app asks once. After that
+// a click explains what to do instead of raising the system prompt again.
+//
+// Help is a message box rather than text in the panel, so that a click on the
+// bar never changes whether the panel is open.
+async function openForceQuit() {
+  if (!isMac) return;
+  if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+    if (!app.isPackaged) {
+      await dialog.showMessageBox({
+        type: 'info',
+        message: 'This test version cannot open Force Quit',
+        detail: 'macOS would give the permission to the app that started WorkHUD, not to WorkHUD itself. Press Cmd+Option+Esc instead, or use the built app.',
+      });
+      return;
+    }
+    // Remembered per copy of the app, since each needs its own permission.
+    if (config.load().accessibilityAskedFor !== process.execPath) {
+      config.save({ accessibilityAskedFor: process.execPath });
+      systemPreferences.isTrustedAccessibilityClient(true); // the system prompt
+      return;
+    }
+    const { response } = await dialog.showMessageBox({
+      type: 'info',
+      message: 'WorkHUD needs permission to open Force Quit',
+      detail: 'Turn on WorkHUD under Privacy & Security > Accessibility. If it is already on, remove it with the minus button and add it again, because an update makes macOS forget it.\n\nUntil then, Cmd+Option+Esc opens the same window.',
+      buttons: ['OK', 'Open System Settings'],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response === 1) {
+      shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility');
+    }
+    return;
+  }
+  const r = await osascript(['-e',
+    'tell application "System Events" to key code 53 using {command down, option down}']);
+  if (r.ok) return;
+  // The agreed backup: if this cannot work here, offer Quit on each app instead.
+  config.save({ showQuitButtons: true });
+  broadcast();
+  await dialog.showMessageBox({
+    type: 'warning',
+    message: 'macOS did not let WorkHUD open Force Quit',
+    detail: `Each app in the memory list now has its own Quit button. Cmd+Option+Esc also opens Force Quit.\n\n${r.error}`,
+  });
+}
+
+// Only real apps, and not the parts of macOS that happen to be packaged as one.
+function canQuit(a) {
+  return isMac && !!a.path && !a.path.startsWith('/System/');
+}
+
+// The window sends a name; the path comes from our own list, never from there.
+async function quitApp(name) {
+  const target = apps.find((a) => a.name === name);
+  if (!target || !canQuit(target)) return { ok: false, error: 'That app is not in the list any more.' };
+  const { response } = await dialog.showMessageBox({
+    type: 'warning',
+    message: `Are you sure you want to quit ${name}?`,
+    detail: 'It is asked to quit normally, so it can still offer to save your work.',
+    buttons: ['Cancel', 'Quit'],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  if (response !== 1) return { ok: true, cancelled: true };
+  const r = await osascript(['-e',
+    'on run argv\ntell application (item 1 of argv) to quit\nend run', target.path]);
+  setTimeout(refreshApps, 3000);
+  return r;
 }
 
 /* --------------------------------------------------------------------- IPC */
@@ -467,6 +654,7 @@ function registerIpc() {
     }
     // A source switched back on should fill in without waiting for the timer.
     if ((next.showGmail && !before.showGmail) || (next.showSlack && !before.showSlack)) poll('settings');
+    updateAlert(); // the limits or the list length may have changed
     broadcast();
     return config.redacted();
   });
@@ -520,7 +708,9 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('memory:processes', () => memory.topProcesses(8));
+  ipcMain.handle('memory:tryAlert', () => tryAlert());
+  ipcMain.handle('memory:forceQuit', () => openForceQuit());
+  ipcMain.handle('memory:quitApp', (_e, name) => quitApp(name));
   ipcMain.handle('disks:list', () => memory.disks());
 }
 
@@ -561,9 +751,12 @@ if (!app.requestSingleInstanceLock()) {
       try {
         const m = await memory.sample();
         state.memory = { ...state.memory, ...m };
-        if (hud && !hud.isDestroyed()) hud.webContents.send('memory', state.memory);
+        updateAlert(); // also sends the reading to the window
       } catch (e) { /* ignore a single bad sample */ }
     }, 5000);
+    // Listing every app costs more, but fast growth has to be seen as it happens.
+    refreshApps();
+    appTimer = setInterval(refreshApps, APP_TICK_MS);
 
     hoverTimer = setInterval(checkHover, HOVER_TICK_MS);
     if (process.env.WORKHUD_DEBUG) console.log('[hover] watcher started');
@@ -591,6 +784,8 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     clearTimeout(pollTimer);
     clearInterval(memTimer);
+    clearInterval(appTimer);
+    clearTimeout(demoTimer);
     clearInterval(hoverTimer);
   });
 }

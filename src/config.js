@@ -27,7 +27,15 @@ const DEFAULTS = {
   pauseWhenLocked: true,    // also stop checking while the screen is locked
   showMemoryColumn: false,  // the rail's detail panel, opened by clicking it
   showDisks: true,          // the DISKS section in the memory panel
-  processCount: 5,          // entries in "RAM by process", 1-20
+  processCount: 5,          // entries in "RAM by app", 1-20
+  memoryAlertPct: 88,       // total memory used, %, that counts as nearly full
+  appLimitGB: 5,            // an app above this is a heavy one
+  growthGB: 1,              // gaining this much in 3 minutes is "growing fast"
+  memorySiren: false,       // sound a siren when a heavy app is growing fast
+  memoryNotify: true,       // system notification when an alert starts
+  alertOpensList: true,     // open the app list by itself when an alert starts
+  accessibilityAskedFor: '', // the copy of the app macOS has already asked about
+  showQuitButtons: false,   // macOS: a Quit button on each app in the list
   gmailQuery: 'is:unread in:inbox',
   maxItems: 25,
   slackMaxChannels: 25,
@@ -133,6 +141,9 @@ function save(partial) {
   next.hudOpacity = clamp(next.hudOpacity, 0.3, 1, DEFAULTS.hudOpacity);
   next.calendarPanelCount = Math.round(clamp(next.calendarPanelCount, 1, 4, DEFAULTS.calendarPanelCount));
   next.processCount = Math.round(clamp(next.processCount, 1, 20, DEFAULTS.processCount));
+  next.memoryAlertPct = Math.round(clamp(next.memoryAlertPct, 50, 99, DEFAULTS.memoryAlertPct));
+  next.appLimitGB = clamp(next.appLimitGB, 0.5, 512, DEFAULTS.appLimitGB);
+  next.growthGB = clamp(next.growthGB, 0.1, 64, DEFAULTS.growthGB);
   for (const key of ['meetingPulseMinutes', 'meetingBeepMinutes', 'mailPulseMinutes', 'slackPulseMinutes']) {
     next[key] = Math.round(clamp(next[key], 0, 60, DEFAULTS[key]));
   }

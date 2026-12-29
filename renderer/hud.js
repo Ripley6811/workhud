@@ -34,10 +34,17 @@ function bytes(n) {
   return `${Math.round(n / 1024 ** 2)} MB`;
 }
 
-// Everything is expressed as headroom: the meters read as fuel gauges that
-// empty as you run out, and the colour follows how little is left.
+// Disks are expressed as headroom: the meters read as fuel gauges that empty as
+// you run out, and the colour follows how little is left.
 function freeColour(freePct) {
   return freePct < 0.1 ? 'var(--bad)' : freePct < 0.25 ? 'var(--warn)' : 'var(--ok)';
+}
+
+// Memory is shown as how full it is. Red starts at the alert limit from
+// Settings, amber a little before it.
+function usedColour(usedPct) {
+  const limit = (cfg && cfg.memoryAlertPct) || 88;
+  return usedPct * 100 > limit ? 'var(--bad)' : usedPct * 100 > limit - 10 ? 'var(--warn)' : 'var(--ok)';
 }
 
 function pct(fraction) {
@@ -149,6 +156,41 @@ function beep() {
   } catch (e) { /* no audio device: the red pulse still shows */ }
 }
 
+// Memory siren: a rising and falling tone while a heavy app is growing fast.
+// Off unless switched on in Settings. Clicking the memory rail silences it until
+// the alert is over.
+const SIREN_EVERY_MS = 2000;
+let sirenOn = false;
+let sirenSilenced = false;
+let lastSirenAt = 0;
+
+function soundSiren(now) {
+  const a = (state.memory && state.memory.alert) || { level: 0 };
+  if (!a.level) sirenSilenced = false;
+  sirenOn = a.level === 2 && !!cfg.memorySiren && !a.quiet && !sirenSilenced;
+  if (!sirenOn || now - lastSirenAt < SIREN_EVERY_MS - 100) return;
+  lastSirenAt = now;
+  try {
+    if (!audioCtx) audioCtx = new AudioContext();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(600, t);
+    osc.frequency.linearRampToValueAtTime(1200, t + 0.7);
+    osc.frequency.linearRampToValueAtTime(600, t + 1.4);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.25, t + 0.05);
+    gain.gain.setValueAtTime(0.25, t + 1.3);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.4);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + 1.45);
+  } catch (e) { /* no audio device: the pulse still shows */ }
+}
+
 // The time-driven parts of the bar: the pulsing cells and the meeting beep.
 // These run on their own one-second tick so they start and stop on time, not
 // up to 20 seconds late.
@@ -172,6 +214,7 @@ function paintAlerts() {
   // While ringing the cell stops being a drag handle, so a click reaches it.
   seg.classList.toggle('ringing', ring);
   seg.title = ring ? 'Meeting starting - click to silence' : (seg.dataset.baseTitle || '');
+  soundSiren(now);
   $('seg-gmail').classList.toggle('pulse-new', cfg.showGmail && cellPulsing('gmail'));
   $('seg-slack').classList.toggle('pulse-new', cfg.showSlack && cellPulsing('slack'));
 }
@@ -241,11 +284,7 @@ function paintBar() {
 }
 
 function paintMemory(m) {
-  const free = (m.total || 0) - (m.used || 0);
-  const freeFrac = m.total ? free / m.total : 0;
   const usedFrac = m.total ? (m.used || 0) / m.total : 0;
-  // The rail reads as used%, the opposite of the expanded panel's gauges
-  // (which stay free-based) - the user wants "how full" here, at a glance.
   $('mem-pct').textContent = m.total ? pct(usedFrac) : '--';
   $('mem-detail').textContent = m.total ? `${bytes(m.used)} of ${bytes(m.total)}` : 'memory';
   const fill = $('mem-fill');
@@ -253,13 +292,18 @@ function paintMemory(m) {
   // it grows along depends on the layout, so CSS reads this rather than a
   // hard-coded height.
   fill.style.setProperty('--share', `${Math.min(100, usedFrac * 100)}%`);
-  // Colour still keyed off how much room is left, not how full it reads.
-  fill.style.background = freeColour(freeFrac);
-  // The rail is the whole memory UI now, so the detail lives in its tooltip.
+  fill.style.background = usedColour(usedFrac);
+
+  const alert = m.alert || { level: 0 };
+  $('rail').classList.toggle('alert-slow', alert.level === 1);
+  $('rail').classList.toggle('alert-fast', alert.level === 2);
+
   const lines = [];
+  if (alert.level === 2) lines.push(`${alert.cause.name} is growing fast: ${bytes(alert.cause.bytes)}`, '');
+  if (alert.level === 1) lines.push(`Almost full. Biggest app: ${alert.cause.name}, ${bytes(alert.cause.bytes)}`, '');
   if (m.total) {
     lines.push(`Memory: ${bytes(m.used)} used of ${bytes(m.total)} (${pct(usedFrac)})`);
-    lines.push('Click to expand');
+    lines.push(sirenOn ? 'Click to silence the siren' : 'Click to expand');
     const heaviest = (m.processes || []).slice(0, 4);
     if (heaviest.length) {
       lines.push('');
@@ -361,8 +405,9 @@ function paintSlackColumn() {
   return undefined;
 }
 
-// A labelled fuel gauge: name and free share on top, bar, then `free of total`.
-// RAM and each disk are the same kind of reading, so they get the same row.
+// A labelled gauge: name and share on top, bar, then the amounts. RAM and each
+// disk get the same row, but RAM fills with what is used and disks with what is
+// free.
 function gaugeRow(name) {
   const row = el('div', 'disk');
   const top = el('div', 'top');
@@ -390,6 +435,16 @@ function paintGauge(g, free, total) {
   return frac;
 }
 
+function paintUsedGauge(g, used, total) {
+  const frac = total ? used / total : 0;
+  g.fill.style.width = `${Math.round(frac * 100)}%`;
+  g.fill.style.background = usedColour(frac);
+  g.share.textContent = `${pct(frac)} used`;
+  g.share.style.color = usedColour(frac);
+  g.sub.textContent = `${bytes(used)} of ${bytes(total)}`;
+  return frac;
+}
+
 function buildMemoryDom(body) {
   body.replaceChildren();
 
@@ -403,10 +458,17 @@ function buildMemoryDom(body) {
   const ram = gaugeRow('RAM');
   body.appendChild(ram.row);
 
-  const procHead = el('div', 'section', 'RAM by process');
+  const procHead = el('div', 'section', 'RAM by app');
   const procs = el('div');
   body.appendChild(procHead);
   body.appendChild(procs);
+  if (window.hud.isMac) {
+    const row = el('div', 'force-quit');
+    const b = el('button', 'ghost', 'Open Force Quit');
+    b.addEventListener('click', () => window.hud.forceQuit());
+    row.appendChild(b);
+    body.appendChild(row);
+  }
 
   return { ram, disks, diskHead, procs, procHead, diskKey: null, diskRows: [], procKey: null, procRows: [] };
 }
@@ -417,9 +479,8 @@ function paintMemoryColumn() {
   if (!memoryDom || !body.contains(memoryDom.procs)) memoryDom = buildMemoryDom(body);
 
 
-  const ramFree = (m.total || 0) - (m.used || 0);
-  const ramFrac = paintGauge(memoryDom.ram, ramFree, m.total || 0);
-  memoryDom.ram.row.title = `RAM - ${bytes(ramFree)} free of ${bytes(m.total)} (${pct(ramFrac)} free)`;
+  const ramFrac = paintUsedGauge(memoryDom.ram, m.used || 0, m.total || 0);
+  memoryDom.ram.row.title = `RAM - ${bytes(m.used)} used of ${bytes(m.total)} (${pct(ramFrac)} used)`;
   $('memory-meta').textContent = '';
 
   const disks = cfg.showDisks ? (m.disks || []) : [];
@@ -448,7 +509,8 @@ function paintMemoryColumn() {
 
   const procs = m.processes || [];
   show(memoryDom.procHead, procs.length > 0);
-  const procKey = procs.map((p) => p.name).join('|');
+  const quit = (p) => !!(cfg.showQuitButtons && p.canQuit);
+  const procKey = procs.map((p) => `${p.name}:${quit(p)}`).join('|');
   if (procKey !== memoryDom.procKey) {
     memoryDom.procKey = procKey;
     memoryDom.procRows = [];
@@ -458,12 +520,26 @@ function paintMemoryColumn() {
       row.appendChild(el('span', 'who', p.name));
       const size = el('span', 'when', '--');
       row.appendChild(size);
+      if (quit(p)) {
+        const b = el('button', 'ghost', 'Quit');
+        b.addEventListener('click', async () => {
+          const r = await window.hud.quitApp(p.name);
+          b.title = r.ok ? '' : r.error;
+          b.classList.toggle('err-text', !r.ok);
+        });
+        row.appendChild(b);
+      }
       memoryDom.procs.appendChild(row);
-      memoryDom.procRows.push(size);
+      memoryDom.procRows.push({ row, size });
     }
   }
   procs.forEach((p, i) => {
-    if (memoryDom.procRows[i]) memoryDom.procRows[i].textContent = bytes(p.bytes);
+    const r = memoryDom.procRows[i];
+    if (!r) return;
+    r.size.textContent = bytes(p.bytes);
+    // Over the limit is a steady colour; it flashes only during an alert.
+    r.row.classList.toggle('over', !!p.over);
+    r.row.classList.toggle('flash', !!(p.over && m.alert && m.alert.level));
   });
 }
 
@@ -569,6 +645,8 @@ $('btn-expand').addEventListener('click', () => setConfig({ expanded: !cfg.expan
 $('btn-pin').addEventListener('click', () => setConfig({ pinned: !cfg.pinned }));
 $('btn-pause').addEventListener('click', () => setConfig({ syncPaused: !cfg.syncPaused }));
 $('btn-refresh').addEventListener('click', () => window.hud.pollNow());
+show($('btn-force-quit'), !!window.hud.isMac);
+$('btn-force-quit').addEventListener('click', () => window.hud.forceQuit());
 $('btn-settings').addEventListener('click', () => window.hud.openSettings());
 $('slack-mark').addEventListener('click', () => window.hud.slackMarkSeen(state.slack.items));
 // Clicking the calendar cell silences the beep for this meeting only; the
@@ -581,10 +659,22 @@ $('seg-calendar').addEventListener('click', () => {
 
 // The rail opens the memory detail panel, expanding the window if it has to.
 // Closing it again undoes that expand only if the rail is what caused it.
+function openAppList() {
+  if (cfg.showMemoryColumn && cfg.expanded) return;
+  railOpened = !cfg.expanded;
+  setConfig({ showMemoryColumn: true, expanded: true });
+}
+window.hud.onOpenAppList(() => { if (cfg) openAppList(); });
+
 $('rail').addEventListener('click', () => {
-  if (!cfg.showMemoryColumn) {
-    railOpened = !cfg.expanded;
-    setConfig({ showMemoryColumn: true, expanded: true });
+  if (sirenOn) { // the first click only stops the noise
+    sirenSilenced = true;
+    sirenOn = false;
+    paintMemory(state.memory);
+    return;
+  }
+  if (!cfg.showMemoryColumn || !cfg.expanded) {
+    openAppList();
   } else {
     const collapse = railOpened;
     railOpened = false;

@@ -20,11 +20,15 @@ contextBridge.exposeInMainWorld('hud', {
   slackMarkSeen: (items) => invoke('slack:markSeen', items),
 
   openExternal: (url) => invoke('open:external', url),
-  topProcesses: () => invoke('memory:processes'),
+  isMac: process.platform === 'darwin',
+  tryAlert: () => invoke('memory:tryAlert'),
+  forceQuit: () => invoke('memory:forceQuit'),
+  quitApp: (name) => invoke('memory:quitApp', name),
   listDisks: () => invoke('disks:list'),
 
   onState: (cb) => ipcRenderer.on('state', (_e, s) => cb(s)),
   onMemory: (cb) => ipcRenderer.on('memory', (_e, m) => cb(m)),
+  onOpenAppList: (cb) => ipcRenderer.on('open-app-list', () => cb()),
   onPeek: (cb) => ipcRenderer.on('peek', (_e, on) => cb(on)),
   onHover: (cb) => ipcRenderer.on('hover', (_e, over) => cb(over)),
 });

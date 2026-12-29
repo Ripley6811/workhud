@@ -11,7 +11,7 @@ Two modes:
 
 Memory lives in a narrow vertical rail on the right edge, which reads
 bottom-to-top. Clicking the rail opens a detail panel with system memory, free
-space on every drive, and the heaviest processes.
+space on every drive, and the heaviest apps.
 While collapsed, hovering the **top bar** previews the dashboard, and leaving the
 bar closes it again immediately. The preview is a glance: to interact with it,
 click the chevron or the rail to expand properly. A peek never overwrites the
@@ -117,6 +117,7 @@ Cross-building a signed macOS app from Windows is not possible — run
 | Pin | Keep the window above everything else |
 | ↻ | Refresh now |
 | ⚙ | Settings |
+| Bomb | Open the macOS Force Quit window (macOS only) |
 | Memory rail (right edge) | Click to open the memory detail panel; hover for a summary |
 | Hovering the bar, while collapsed | Previews the dashboard; closes as soon as you leave the bar (Settings can turn this off) |
 
@@ -234,7 +235,7 @@ Both sources are polled, so nothing appears sooner than the next check:
   earns a faster cadence.
 - **Peeking:** no extra polling unless the data is already older than
   `activePollSeconds`, in which case one refresh fires.
-- **Memory:** sampled locally every 5 seconds regardless.
+- **Memory:** sampled locally every 5 seconds regardless, and apps every 30.
 - **Paused:** the pause button in the bar (or "Pause syncing" in the tray
   menu) stops the mail, Slack and Calendar checks until you switch it back.
   With `pauseWhenLocked` on (the default), locking the screen pauses them
@@ -246,10 +247,10 @@ roughly one API call per conversation and Slack throttles at around 50 a minute.
 
 ## Memory and disk numbers
 
-Everything is expressed as **headroom**, not consumption: the figures are free
-space and free percentage, and every meter reads as a fuel gauge that drains as
-you run out. Colour follows how little is left — amber under 25% free, red under
-10%.
+Disks are expressed as **headroom**: free space and free percentage, on a meter
+that drains like a fuel gauge — amber under 25% free, red under 10%. Memory is
+expressed as **used**, in the bar and the panel alike, so the two always agree.
+It turns red above the alert limit (88% by default) and amber 10 points earlier.
 
 Disk space comes from `fs.statfs`, which needs no shell-out and works the same on
 both platforms. Windows drives are found by probing letters (a drive that is not
@@ -264,15 +265,52 @@ a drive plugged in later shows up on its own.
 - **Linux** — `MemAvailable` from `/proc/meminfo`.
 - **Windows** — `os.freemem()`, which is already close to "available".
 
-Per-process figures come from `tasklist` on Windows and `ps` elsewhere, summed by
-name so a browser's fifty processes appear once.
+Memory per app comes from `tasklist` on Windows, `ps` on Linux, and `top` plus
+`ps` on macOS. `ps` alone only counts what is in RAM right now, so an app whose
+memory was compressed or swapped looks small; `top` reports the whole footprint.
+On macOS every process inside the same outermost `.app` is added to one row, as
+the Force Quit window does. The Claude app is listed as
+**Claude Desktop**, to tell it from **Claude Duet** (`FRIENDLY` in
+`src/sources/memory.js`).
 
-Processes and disks are only sampled on the slow poll, while memory itself
-refreshes every 5 seconds. `sample()` therefore **omits** those keys rather than
-setting them to `undefined`: the caller merges each reading over the last one,
-and an explicit `undefined` overwrites, which is what once made the process list
-appear on every poll and vanish five seconds later. The panel also updates its
-numbers in place rather than rebuilding its DOM, for the same reason.
+Memory refreshes every 5 seconds, apps every 30 seconds and disks on the slow
+poll. `sample()` **omits** the disks key when it did not measure them rather than
+setting it to `undefined`: the caller merges each reading over the last one, and
+an explicit `undefined` would overwrite a good value. The panel also updates its
+numbers in place rather than rebuilding its DOM, so nothing flickers.
+
+## Memory alert
+
+| Level | Starts when | What you see |
+| --- | --- | --- |
+| 1 | Total used is above 88% **and** an app is above 5 GB | Slow red pulse |
+| 2 | An app is above 5 GB **and** that same app is growing fast, whatever the total | Faster, brighter pulse, plus the siren if it is on |
+
+Level 2 wins if both apply. "Growing fast" means gaining 1 GB within 3 minutes
+and still climbing; an app's first 2 minutes are ignored. It means "act soon",
+not "this is a leak". A slow leak is caught by level 1 instead.
+
+An alert opens the app list and shows a notification, at most once every 5
+minutes per level. To avoid flicker, level 1 ends only when the total drops 2
+points below its limit or the app 5% below its own, and level 2 holds for a
+minute after growth stops. While the siren sounds, clicking the memory number
+silences it until the alert ends.
+
+The limits and switches are under **Memory alert** in Settings, along with **Try
+the alert**, which plays both levels. The rules live in `src/memory-watch.js`
+and are covered by `npm test`.
+
+**Open Force Quit** (macOS), the bomb on the bar or the button under the app
+list, presses Cmd+Option+Esc, because macOS offers no command for that window.
+It needs the Accessibility permission, which the built app asks for once.
+
+- Run with `npm start`, macOS holds the app that launched WorkHUD responsible (a
+  terminal, an editor, Claude Code), so the test version does not ask.
+- The build is not signed with a stable identity, so macOS treats every new
+  version as a different app and the permission has to be given again.
+
+If pressing the keys fails, WorkHUD turns on a Quit button for each app instead;
+Settings can turn those on too.
 
 ## Where things live
 
@@ -282,6 +320,8 @@ preload.js           the only renderer bridge - a fixed list of calls, no Node
 src/config.js        settings; secrets encrypted via safeStorage (DPAPI / Keychain)
 src/oauth-loopback.js  throwaway 127.0.0.1 server for the OAuth redirect
 src/sources/         google.js, slack.js, memory.js
+src/memory-watch.js  the memory alert rules, with no Electron in them
+test/                npm test
 renderer/            hud.* (the window), settings.* (the settings screen)
 tools/make-icons.js  generates the tray PNGs, so no binaries are committed
 tools/preview.js     writes renderer/preview.html for designing without live accounts

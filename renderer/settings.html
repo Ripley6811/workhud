@@ -154,9 +154,9 @@
     </div>
     <div class="field checkbox"><input type="checkbox" id="showMemoryColumn"><label for="showMemoryColumn">Show the memory detail panel (clicking the rail toggles this)</label></div>
     <div class="field checkbox"><input type="checkbox" id="showDisks"><label for="showDisks">Show disk space in that panel</label></div>
-    <p class="hint">With disk space off, the panel is just RAM and the heaviest processes.</p>
+    <p class="hint">With disk space off, the panel is just RAM and the heaviest apps.</p>
     <div class="field">
-      <label for="processCount">Processes listed under "RAM by process"</label>
+      <label for="processCount">Apps listed under "RAM by app"</label>
       <input type="number" id="processCount" min="1" max="20">
     </div>
 
@@ -172,6 +172,33 @@
     <div class="actions">
       <button id="resetPosition" class="ghost">Reset window position</button>
     </div>
+  </section>
+
+  <!-- ------------------------------------------------------- memory alert -->
+  <section class="card">
+    <h2>Memory alert</h2>
+    <p class="hint"><b>Slow pulse:</b> memory is almost full and an app is over its limit. <b>Quick pulse:</b> an app is over its limit and still growing fast, however full memory is.</p>
+    <div class="field">
+      <label for="memoryAlertPct">Memory is almost full above (% used)</label>
+      <input type="number" id="memoryAlertPct" min="50" max="99">
+    </div>
+    <div class="field">
+      <label for="appLimitGB">An app is over its limit above (GB)</label>
+      <input type="number" id="appLimitGB" min="0.5" max="512" step="0.5">
+    </div>
+    <div class="field">
+      <label for="growthGB">Growing fast means gaining this much in 3 minutes (GB)</label>
+      <input type="number" id="growthGB" min="0.1" max="64" step="0.1">
+      <p class="hint">The first 2 minutes after an app opens don't count, because apps always grow while they start.</p>
+    </div>
+    <div class="field checkbox"><input type="checkbox" id="alertOpensList"><label for="alertOpensList">Open the app list by itself when an alert starts</label></div>
+    <div class="field checkbox"><input type="checkbox" id="memoryNotify"><label for="memoryNotify">Show a notification when an alert starts</label></div>
+    <div class="field checkbox"><input type="checkbox" id="memorySiren"><label for="memorySiren">Sound a siren during the quick pulse (click the memory number to silence it)</label></div>
+    <div class="field checkbox" id="quitButtonsField"><input type="checkbox" id="showQuitButtons"><label for="showQuitButtons">Show a Quit button on each app in the list</label></div>
+    <div class="actions">
+      <button id="tryAlert" class="ghost">Try the alert</button>
+    </div>
+    <p class="hint">Plays the slow pulse for 5 seconds, then the quick one for 5 seconds.</p>
   </section>
 
   <!-- ------------------------------------------------------------ general -->

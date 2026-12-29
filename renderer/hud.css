@@ -167,6 +167,9 @@ body.expanded .preview { display: none; }
 .icon-btn.on { color: var(--accent); background: rgba(77, 163, 255, 0.18); }
 /* The chevron glyph runs heavier than the rest of the row. */
 #btn-expand { font-size: 10px; }
+.icon-btn[hidden] { display: none; }
+#btn-force-quit { color: var(--bad); }
+#btn-force-quit:hover { color: var(--bad); background: rgba(255, 122, 122, 0.16); }
 #btn-pause { font-size: 9px; letter-spacing: -1px; }
 #btn-pause.paused { font-size: 11px; letter-spacing: 0; color: var(--warn); background: rgba(240, 179, 86, 0.16); }
 
@@ -268,6 +271,9 @@ body.expanded .preview { display: none; }
 
 .proc { display: flex; gap: 10px; padding: 5px 12px; align-items: center; }
 .proc .who { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proc.over .who, .proc.over .when { color: var(--bad); font-weight: 600; }
+.proc.flash { animation: rail-slow 1.2s ease-in-out infinite; }
+.force-quit { padding: 8px 12px; }
 .proc .bar { flex: 1 1 auto; height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); overflow: hidden; }
 .proc .bar i { display: block; height: 100%; background: var(--accent); opacity: .7; }
 .proc .when { flex: 0 0 4.5rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -355,6 +361,23 @@ body.expanded .preview { display: none; }
 #rail:hover { background: rgba(255, 255, 255, 0.06); }
 #rail.on { background: rgba(77, 163, 255, 0.14); }
 #rail[hidden] { display: none; }
+/* Memory alerts. Slow: nearly full, with a heavy app. Fast: a heavy app is
+   growing quickly. Under three flashes a second, which is the safe limit for
+   photosensitive viewers. */
+#rail.alert-slow { animation: rail-slow 2.4s ease-in-out infinite; }
+#rail.alert-fast { animation: rail-fast .7s ease-in-out infinite; }
+/* The meter's own colour gets lost on red. Inline styles set it, hence the
+   !important. */
+#rail.alert-slow #mem-fill, #rail.alert-fast #mem-fill { background: var(--fg) !important; }
+#rail.alert-slow #mem-detail, #rail.alert-fast #mem-detail { color: var(--fg); }
+@keyframes rail-slow {
+  0%, 100% { background: rgba(255, 122, 122, 0.08); }
+  50% { background: rgba(255, 122, 122, 0.42); }
+}
+@keyframes rail-fast {
+  0%, 100% { background: rgba(255, 60, 60, 0.3); }
+  50% { background: rgba(255, 60, 60, 0.95); }
+}
 
 #rail-meter {
   flex: 0 0 5px;
@@ -471,8 +494,11 @@ body.vertical .col:first-child { border-top: 0; }
 /* Stacked, "narrow" means hugging its content rather than claiming an equal
    share of the height - the memory readings are a fixed handful of rows, and
    the two message lists want everything left over. */
-body.vertical .col.narrow { flex: 0 0 auto; }
-body.vertical .col.narrow .col-body { flex: 0 0 auto; overflow: visible; }
+/* In a short window the message lists shrink first, down to a sliver, so the
+   app list is on screen when an alert opens it. After that it scrolls. */
+body.vertical .col { min-height: 4.5rem; }
+body.vertical .col.narrow { flex: 0 1 auto; }
+body.vertical .col.narrow .col-body { flex: 0 1 auto; }
 /* Stacked, the 3 calendar panels keep a fixed, readable height each rather
    than stretching to fill whatever the column has left. */
 /* Stacked, a tall column of panels would eat height the message lists want
@@ -517,6 +543,21 @@ body.vertical #rail-text {
   transform: none;
   gap: 8px;
 }
+
+/* Collapsed, the strip is only as wide as the bar is thick, which has no room
+   for the meter and the amounts beside the percentage. The percentage gets the
+   whole width, with the meter underneath it. */
+body.vertical:not(.expanded) #rail {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 4px;
+}
+body.vertical:not(.expanded) #rail-meter { flex: 0 0 4px; align-self: stretch; }
+body.vertical:not(.expanded) #rail-text { justify-content: center; }
+body.vertical:not(.expanded) #mem-detail { display: none; }
+body.vertical:not(.expanded) #mem-pct { font-size: min(13px, calc(var(--bar-h) * 0.29)); }
 
 /* ------------------------------------------------------------- scrollbars */
 /* Chromium's default scrollbar is light grey and clashes with the dark

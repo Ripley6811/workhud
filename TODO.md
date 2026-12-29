@@ -9,6 +9,12 @@ Nothing queued right now.
 
 ## Known gaps
 
+- [ ] **Memory alert and app list have not run on a Mac.** The rules have tests
+      and the pulses, siren switch and settings were checked in the app on Linux.
+      To check on the Mac: app totals against the Force Quit window, that "Aibo"
+      really is Claude Duet, that Open Force Quit opens the window (a simulated
+      Cmd+Option+Esc may be ignored), that the Quit buttons work, and that the
+      notification shows.
 - [ ] **Meeting beep, cell pulses and the sync pause were tested off-device
       only.** Checked with scripted tests against the renderer and a stand-in
       for Electron (pulse timing, beep start, click-to-silence, stop at
